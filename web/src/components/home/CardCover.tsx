@@ -43,7 +43,7 @@ export function useProjectCovers(projects: ProjectMetadata[]) {
     const covers = new Map<string, string[]>();
     // Allocate placeholders before filtering so search and sort don't change a project's cover.
     let nextPlaceholder = 0;
-    const ordered = [...projects].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+    const ordered = [...projects].sort((a, b) => (a.createdAt ?? a.updatedAt).localeCompare(b.createdAt ?? b.updatedAt) || a.id.localeCompare(b.id));
     for (const project of ordered) {
       const { generated, other } = images.get(project.id) ?? {};
       const saved = project.coverAssetPath;

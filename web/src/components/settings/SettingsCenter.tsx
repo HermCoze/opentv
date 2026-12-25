@@ -1409,14 +1409,14 @@ export function SettingsCenter() {
                 </Button>
               </div>
 
-              <div className="otv-sc-row">
-                <div className="otv-sc-row-info">
-                  <div className="otv-sc-row-label">{isZh ? '本地项目目录' : 'Local projects directory'}</div>
-                  <div className="otv-sc-row-desc" style={{ fontFamily: 'var(--otv-font-mono)' }}>
-                    {health?.projectsDir || '~/.opentv/projects'}
+              {health?.projectsDir && (
+                <div className="otv-sc-row">
+                  <div className="otv-sc-row-info">
+                    <div className="otv-sc-row-label">{isZh ? '本地项目目录' : 'Local projects directory'}</div>
+                    <div className="otv-sc-row-desc" style={{ fontFamily: 'var(--otv-font-mono)' }}>{health.projectsDir}</div>
                   </div>
                 </div>
-              </div>
+              )}
               {health && (
                 <>
                   <div className="otv-sc-row">

@@ -142,6 +142,12 @@ export function createInventory({ paths, writable: isWritable }: Storage) {
       return rows;
     },
     async folder(group: StorageGroup) {
+      if (group === 'projects') {
+        // An unreadable project must not stop the user from opening its parent.
+        const [root] = storageLayout(paths).roots.projects;
+        // fail-open: a missing root is reported to the caller as an unavailable folder.
+        return (await lstat(root).catch(() => undefined))?.isDirectory() ? root : undefined;
+      }
       return (await inspect(paths, group, false)).folder;
     },
     async clean(group: StorageGroup, confirm: (bytes: number) => Promise<boolean>) {

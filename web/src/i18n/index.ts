@@ -1,3 +1,4 @@
+import { projectListCopy } from './project-list.ts';
 import { scriptShots } from './script-shots.ts';
 import { mediaRetryCopy } from './media-retry.ts';
 import { scultaSetup } from './sculta-setup.ts';
@@ -17,8 +18,8 @@ import {
 import type { Locale } from './locale.ts';
 export type { Locale } from './locale.ts';
 
-const en = { mediaRetry: mediaRetryCopy['en-US'], fileSeparator: ', ', skillCatalog: { overwrite: 'Overwrite and update', warning: 'OpenTV will back up the current folder first. Updating replaces all files in the active folder and discards your local edits.', keep: 'Keep local version', backup: 'Backup saved to', local: 'Chat uses your installed copy, including local edits. The files below preview the catalog version.', community: 'Community', install: 'Install', offline: 'Included with OpenTV. You can review and install this skill offline.', preserved: 'An update is available. Your local changes have been preserved.', available: 'Update available' }, ...enBase, fileTranscription: transcriptionEn, canvasDraft: enCanvasDraft, seedanceBanner: enSeedanceBanner };
-const zh = { mediaRetry: mediaRetryCopy['zh-CN'], fileSeparator: '、', skillCatalog: { overwrite: '覆盖并更新', warning: 'OpenTV 会先备份当前目录，再替换其中的全部文件。更新后，使用中的版本将丢失本地修改。', keep: '保留本机版本', backup: '备份已保存至', local: '对话使用本机安装的版本，包含你的修改。下方预览的是目录中的版本。', community: '社区投稿', install: '安装', offline: '内容随 OpenTV 提供，离线也可查看和安装。', preserved: '有新版本，已保留你的本地修改。', available: '有新版本' }, ...zhBase, fileTranscription: transcriptionZh, canvasDraft: zhCanvasDraft, seedanceBanner: zhSeedanceBanner };
+const en = { projectList: projectListCopy['en-US'], mediaRetry: mediaRetryCopy['en-US'], fileSeparator: ', ', skillCatalog: { overwrite: 'Overwrite and update', warning: 'OpenTV will back up the current folder first. Updating replaces all files in the active folder and discards your local edits.', keep: 'Keep local version', backup: 'Backup saved to', local: 'Chat uses your installed copy, including local edits. The files below preview the catalog version.', community: 'Community', install: 'Install', offline: 'Included with OpenTV. You can review and install this skill offline.', preserved: 'An update is available. Your local changes have been preserved.', available: 'Update available' }, ...enBase, fileTranscription: transcriptionEn, canvasDraft: enCanvasDraft, seedanceBanner: enSeedanceBanner };
+const zh = { projectList: projectListCopy['zh-CN'], mediaRetry: mediaRetryCopy['zh-CN'], fileSeparator: '、', skillCatalog: { overwrite: '覆盖并更新', warning: 'OpenTV 会先备份当前目录，再替换其中的全部文件。更新后，使用中的版本将丢失本地修改。', keep: '保留本机版本', backup: '备份已保存至', local: '对话使用本机安装的版本，包含你的修改。下方预览的是目录中的版本。', community: '社区投稿', install: '安装', offline: '内容随 OpenTV 提供，离线也可查看和安装。', preserved: '有新版本，已保留你的本地修改。', available: '有新版本' }, ...zhBase, fileTranscription: transcriptionZh, canvasDraft: zhCanvasDraft, seedanceBanner: zhSeedanceBanner };
 export type TranslationDict = typeof zh;
 
 const jaNavigation = {
@@ -39,7 +40,7 @@ const koNavigation = {
 } satisfies Partial<Record<keyof typeof en.app, string>>;
 
 export const navigationOverrides = { 'ja-JP': jaNavigation, 'ko-KR': koNavigation };
-const ja = { ...en, mediaRetry: mediaRetryCopy['ja-JP'], fileSeparator: '、',
+const ja = { ...en, projectList: projectListCopy['ja-JP'], mediaRetry: mediaRetryCopy['ja-JP'], fileSeparator: '、',
   directorFunding: {
     switching: '切り替え中…',
     title: '残高不足',
@@ -113,7 +114,7 @@ const ja = { ...en, mediaRetry: mediaRetryCopy['ja-JP'], fileSeparator: '、',
   nativeAudioSilent: 'このモデルでは無音の動画のみ生成されます',
   ...jaNavigation,
 } };
-const ko = { ...en, mediaRetry: mediaRetryCopy['ko-KR'],
+const ko = { ...en, projectList: projectListCopy['ko-KR'], mediaRetry: mediaRetryCopy['ko-KR'],
   directorFunding: {
     switching: '전환 중…',
     title: '잔액 부족',

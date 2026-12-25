@@ -1,3 +1,4 @@
+import type { ProjectListIssue } from '@shared/project-list';
 import { initializeUpscale, upscalePatch } from './upscalePatch';
 import { createConfirmationRequest, type ConfirmationState } from './appConfirmation';
 import { BRAND } from '../../../shared/brand.ts';
@@ -754,6 +755,7 @@ export interface AppState extends ConfirmationState {
   bootstrapped: boolean;
   startupDraftScope?: string;
   projectsLoaded: boolean;
+  projectListNotice: 'failed' | ProjectListIssue[] | null;
   health: HealthResponse | null;
   route: 'home' | 'workspace' | 'settings';
   returnRoute: 'home' | 'workspace';
@@ -1375,6 +1377,8 @@ function createAppStore(
   }
 
   let bootstrapPromise: Promise<void> | null = null;
+  let projectsRequest = 0;
+  let listedIds = new Set<string>();
   let localBootstrap: Promise<void>;
   const needsDraftScope = (s: AppState) => !mountedBuild && !host && !s.accountStatus && !s.bootstrapped;
   let workspaceNavSeq = 0;
@@ -1654,6 +1658,7 @@ function createAppStore(
   languagePreference: initialLanguage,
   bootstrapped: false,
   projectsLoaded: false,
+  projectListNotice: null,
   health: null,
   route: 'home',
   returnRoute: 'home',
@@ -1749,20 +1754,7 @@ function createAppStore(
     if (bootstrapPromise) return waitForLocal ? localBootstrap : bootstrapPromise;
 
     const run = (async () => {
-      // Merge projects created while local reads and remote account checks are in flight.
-      const projectsPromise = api
-        .listProjects((message) => get().pushToast(message, 'error'))
-        .then((fetchedProjects) => {
-          set((state) => {
-            const localOnly = state.projects.filter(
-              (p) => !fetchedProjects.some((fp) => fp.id === p.id),
-            );
-            return { projectsLoaded: true, projects: [...localOnly, ...fetchedProjects] };
-          });
-        })
-        .catch(() => {
-          set({ projectsLoaded: true });
-        });
+      const projectsPromise = get().refreshProjects();
 
       const accountAtStart = ++accountRequest;
       const billingAtStart = billingVersion;
@@ -1831,7 +1823,7 @@ function createAppStore(
       ]);
 
       await Promise.allSettled([projectsPromise, accountReady]);
-      set({ bootstrapped: true, projectsLoaded: true });
+      set({ bootstrapped: true });
     })().finally(() => {
       if (bootstrapPromise === run) {
         bootstrapPromise = null;
@@ -1925,12 +1917,18 @@ function createAppStore(
   },
 
   refreshProjects: async () => {
+    const request = ++projectsRequest;
+    set({ projectsLoaded: false });
     try {
-      const projects = await api.listProjects((message) => get().pushToast(message, 'error'));
-      set({ projects, projectsLoaded: true });
-    } catch (err) {
-      set({ projectsLoaded: true });
-      get().pushToast(err instanceof Error ? err.message : 'Failed to load projects', 'error');
+      const { projects, issues } = await api.listProjects();
+      if (request !== projectsRequest) return;
+      const fetchedIds = new Set(projects.map(project => project.id));
+      // Keep new local projects across failed reads, but retire previously listed entries.
+      const localOnly = get().projects.filter(p => !listedIds.has(p.id) && !fetchedIds.has(p.id));
+      listedIds = fetchedIds;
+      set({ projects: [...localOnly, ...projects], projectsLoaded: true, projectListNotice: issues.length ? issues : null });
+    } catch {
+      if (request === projectsRequest) set({ projectsLoaded: true, projectListNotice: 'failed' });
     }
   },
 

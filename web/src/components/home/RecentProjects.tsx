@@ -11,6 +11,10 @@ import { useI18n } from '../../store/useI18n';
 import { ProjectCover, useProjectCovers } from './CardCover';
 
 export function RecentProjects({ projects }: { projects: ProjectMetadata[] }) {
+  return projects.length > 0 ? <RecentCards projects={projects} /> : null;
+}
+
+function RecentCards({ projects }: { projects: ProjectMetadata[] }) {
   const covers = useProjectCovers(projects);
   const recent = useMemo(() => [...projects]
     .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''))
@@ -84,7 +88,7 @@ export function RecentProjectTrack({ items }: { items: RecentItem[] }) {
             <>
               <ProjectCover sources={item.sources} />
               <span className="otv-recent-copy">
-                <strong className="otv-truncate">{item.name}</strong>
+                <strong className="otv-truncate">{typeof item.name === 'string' && item.name}</strong>
                 {timestamp && <time dateTime={item.updatedAt}>{timestamp}</time>}
               </span>
             </>

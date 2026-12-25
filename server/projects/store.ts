@@ -1,3 +1,5 @@
+import { readIssueCode, readRegistry } from './listing.ts';
+import type { ProjectListIssue } from '../../shared/project-list.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
 import { settleVideoOrder } from './video-order.ts';
@@ -261,11 +263,6 @@ export function isCanonicalProjectId(id: unknown): id is string {
 export function sanitizeFilename(raw: string): string {
   const base = path.basename(raw.trim()).replace(/[\x00-\x1f/\\:]/g, '-').replace(/(?<![. ])[. ]+$/, '');
   return base || `asset-${Date.now()}`;
-}
-
-interface LinkedProjectRecord {
-  id: string;
-  rootDir: string;
 }
 
 export interface CreateProjectInput {
@@ -542,13 +539,8 @@ export class ProjectStore {
     }
   }
 
-  private async readLinkedRecords(): Promise<LinkedProjectRecord[]> {
-    try {
-      const records = await readJsonFile<LinkedProjectRecord[]>(this.linkedRegistryPath);
-      return Array.isArray(records) ? records : [];
-    } catch {
-      return [];
-    }
+  private readLinkedRecords(onIssue?: (issue: ProjectListIssue) => void) {
+    return readRegistry(this.linkedRegistryPath, isCanonicalProjectId, onIssue);
   }
 
   // Always acquire the registry after the project, including when unlinking.
@@ -604,44 +596,49 @@ export class ProjectStore {
   private metadata = new FileCache<ProjectMetadata>(512);
   private indexes = new FileCache<Record<string, AssetItem>>(64);
 
-  async listProjects(onSchemaError?: (message: string) => void): Promise<ProjectMetadata[]> {
+  async listProjects(
+    onSchemaError?: (message: string) => void,
+    onIssue?: (issue: ProjectListIssue) => void,
+  ): Promise<ProjectMetadata[]> {
     await this.ensureRoot();
     const entries = await readdir(this.projectsRoot, { withFileTypes: true });
     const projects: ProjectMetadata[] = [];
     const seenIds = new Set<string>();
     const allowed = this.readAccess.getStore();
 
-    for (const entry of entries) {
-      if (!entry.isDirectory() || entry.name.startsWith('.')) {
-        continue;
-      }
-      if (allowed && !allowed(entry.name)) continue;
-      const metaPath = path.join(this.projectsRoot, entry.name, 'project.json');
+    const readEntry = async (id: string, rootDir: string, linked: boolean) => {
+      if (allowed && !allowed(id)) return;
+      const metaPath = path.join(rootDir, 'project.json');
       try {
         const meta = await this.metadata.read(metaPath, () => readProjectFile('project', metaPath));
-        if (allowed && !allowed(meta.id)) continue;
-        meta.rootDir = path.join(this.projectsRoot, entry.name);
+        if (!isCanonicalProjectId(meta.id)) {
+          throw new ProjectSchemaError('Invalid project metadata.');
+        }
+        if (allowed && !allowed(meta.id)) return;
+        meta.rootDir = rootDir;
+        if (linked) meta.linkedExternal = true;
         projects.push(meta);
         seenIds.add(meta.id);
       } catch (error) {
+        const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
+        // An arbitrary folder without project.json is not a managed project.
+        if (missing && !linked) return;
         if (error instanceof ProjectSchemaError) onSchemaError?.(error.message);
+        const code = missing ? 'linked_missing' : readIssueCode(error);
+        onIssue?.(allowed || this.hosted ? { code } : { code, entry: id });
+      }
+    };
+
+    for (const entry of entries) {
+      if (entry.isDirectory() && !entry.name.startsWith('.')) {
+        await readEntry(entry.name, path.join(this.projectsRoot, entry.name), false);
       }
     }
 
-    const linked = await this.readLinkedRecords();
+    // A shared registry cannot be attributed to a particular hosted user.
+    const linked = await this.readLinkedRecords(allowed || this.hosted ? undefined : onIssue);
     for (const record of linked) {
-      if (seenIds.has(record.id) || (allowed && !allowed(record.id))) continue;
-      const metaPath = path.join(record.rootDir, 'project.json');
-      try {
-        const meta = await this.metadata.read(metaPath, () => readProjectFile('project', metaPath));
-        if (allowed && !allowed(meta.id)) continue;
-        meta.rootDir = record.rootDir;
-        meta.linkedExternal = true;
-        projects.push(meta);
-        seenIds.add(meta.id);
-      } catch (error) {
-        if (error instanceof ProjectSchemaError) onSchemaError?.(error.message);
-      }
+      if (!seenIds.has(record.id)) await readEntry(record.id, record.rootDir, true);
     }
 
     projects.sort(

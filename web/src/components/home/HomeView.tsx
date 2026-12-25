@@ -57,6 +57,7 @@ import { FeaturedTemplateWall } from './FeaturedTemplateWall';
 import { HomeImportMenu } from './HomeImportMenu';
 import { HomeExamples } from './HomeExamples';
 import { HomeSeedanceBanner } from './HomeSeedanceBanner';
+import { ProjectListNotice } from './ProjectListNotice';
 import { RecentProjects } from './RecentProjects';
 
 interface StagedLocalFile extends ComposerAttachmentItem {
@@ -735,9 +736,7 @@ export function HomeView() {
           }}
           data-testid="new-canvas-card"
         >
-          <span className="otv-hero-plus-tile" aria-hidden="true">
-            <RiAddLine size={22} />
-          </span>
+          <span className="otv-hero-plus-tile" aria-hidden="true"><RiAddLine size={22} /></span>
           <span className="otv-hero-title">{t.home.newCanvasTitle}</span>
         </Button>
 
@@ -805,8 +804,9 @@ export function HomeView() {
             }}
           />
         </div>
-        {projects.length > 0 && <RecentProjects projects={projects} />}
+        <RecentProjects projects={projects} />
       </section>
+      <ProjectListNotice />
 
       <section className="otv-home-agent-band" aria-label={t.home.composerAgentBadge}>
         <div className="otv-home-agent-inner">

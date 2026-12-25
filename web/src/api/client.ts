@@ -1,3 +1,4 @@
+import { normalizeProjectList, type ProjectListResponse } from '@shared/project-list';
 import type { CreateSessionInput, UpdateAgentSessionPatch } from '@shared/agent-session-utils';
 import type { Locale } from '../i18n/locale';
 import type { StitchOptions } from './stitch-options';
@@ -351,10 +352,8 @@ export const api = {
     return request<HealthResponse>('/health');
   },
 
-  async listProjects(onWarning?: (message: string) => void): Promise<ProjectMetadata[]> {
-    const data = await request<{ warnings?: string[] }>('/projects');
-    data.warnings?.forEach((message) => onWarning?.(message));
-    return unwrap<ProjectMetadata[]>(data, 'projects');
+  async listProjects() {
+    return normalizeProjectList(await request<ProjectListResponse>('/projects'));
   },
 
   async createProject(input: {
