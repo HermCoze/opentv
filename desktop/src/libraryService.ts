@@ -20,8 +20,9 @@ export type Options = Omit<Parameters<typeof commitProjectsLocation>[2], 'restar
   protectedDirs: string[];
   detect?: typeof diskType;
   pick(): Promise<string | undefined>;
+  openPrevious?(dir: string): Promise<string>;
   trusted(): boolean;
-  save(work: () => Promise<void>): Promise<void>;
+  save(work: () => Promise<void>, cancellable?: boolean): Promise<void>;
   checkDrafts(): void;
   draftDirs?(): string[];
   relaunch(): void;
@@ -136,6 +137,11 @@ export async function manageLibrary(location: ProjectsLocation, owner: object, v
       return { info: { dir, source, previous, free, draftDirs: options.draftDirs?.() } };
     }
     if (source !== 'default' && source !== 'config') problem('failed');
+    if (value.action !== 'choose' && value.action !== 'back' && value.action !== 'locate' &&
+        value.action !== 'commit' && value.action !== 'cancel' && value.action !== 'retry') {
+      const { manageMigration } = await import('./migrationBridge.ts');
+      return await manageMigration(location, owner, value, options);
+    }
     const selection = selections.get(owner);
     if ('id' in value && selection?.plan.id !== value.id) problem('failed');
     selections.delete(owner);

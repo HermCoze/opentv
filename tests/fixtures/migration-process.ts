@@ -139,6 +139,7 @@ async function run() {
     },
   };
   const engine = migration(location, options);
+  if (fault === 'abortBeforeSave') controller.abort();
   try {
     if (action === 'status') return await engine.status();
     if (action === 'choose' || action === 'back') {

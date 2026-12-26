@@ -572,3 +572,32 @@ test('abandon reports unrelated files left behind and can empty an untouched cop
   assert.deepEqual(fs.readdirSync(target), ['foreign']);
   assert.equal(snapshot(source), before);
 });
+
+test('resume and status both refuse an offline registered library even on the current revision', t => {
+  const { run, target } = fixture(t);
+  run('choose');
+  run('back');
+  run('start', 'switching', true);
+  const other = path.join(path.dirname(target), 'other');
+  fs.renameSync(other, other + '-offline');
+  const before = snapshot(target);
+  assert.deepEqual(run('status').pending[0].actions, ['forget']);
+  assert.equal(run('resume').result.status, 'failed');
+  assert.equal(snapshot(target), before);
+});
+
+test('failed and cancelled abandon report an empty target and err on the side of retention when offline', t => {
+  const { run, target } = fixture(t);
+  run('start', 'switching', true);
+  for (const name of fs.readdirSync(target)) fs.rmSync(path.join(target, name), { recursive: true });
+  const cancelled = run('abandon', 'abortBeforeSave').result;
+  assert.equal(cancelled.status, 'cancelled');
+  assert.equal(cancelled.retained, false);
+  const [id] = run('status').pending;
+  fs.unlinkSync(path.join(path.dirname(target), '.opentv-copy-' + id.id + '.sqlite'));
+  const failed = run('abandon').result;
+  assert.equal(failed.status, 'failed');
+  assert.equal(failed.retained, false);
+  fs.renameSync(target, target + '-offline');
+  assert.equal(run('abandon').result.retained, true);
+});

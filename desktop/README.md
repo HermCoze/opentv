@@ -190,6 +190,37 @@ The sidecar writes to stderr. Each Electron profile records current paths in
 `layout.json` with `formatVersion: 1`. The app never migrates files at startup.
 Unknown versions and malformed manifests disable manual cleanup.
 
+### Project folders and migration
+
+In **Settings → General → Storage and cache → Projects and media**, choose
+**Switch only** to use a different library without copying projects, or
+**Migrate to a new folder** to copy the entire current library. Migration
+is available only in the standalone desktop app with a default or saved
+location. Remove `OPENTV_PROJECTS_DIR` and restart to use these controls.
+Pause sync and close external writers first.
+
+Choose a new empty folder on a fixed local drive. Existing `desktop.ini`,
+`Thumbs.db` and `.DS_Store` files stay in place, including on a name
+conflict. Review the source, destination, counts, required space and free
+space. Resolve file problems before starting. Editing pauses until the copy
+is verified and OpenTV restarts, or until cancellation restores the original
+library. External linked folders stay where they are.
+
+After an interruption, check the unfinished migration at launch or in
+Settings. Resume rechecks the library. Abandon removes only verifiable
+unchanged copies with intact originals. **Remove record only** leaves all
+files in place and ends automatic recovery. If a registered library is
+offline, reconnect it and reopen the pending migration to refresh the
+available actions. Otherwise only record removal is available.
+
+On restart, OpenTV either confirms the new library or reports the reason
+for returning to the original. Dismissing the result records its copy ID
+and revision in `projects-location.json.seen` independently of the server
+port. Open the old folder from the success dialog. Check projects,
+canvases and media before manually removing the old folder to reclaim
+space. OpenTV never deletes the old library. Packaged Windows C: to D:
+and macOS checks are listed in [desktop QA](../docs/qa/desktop-parity.md#p08).
+
 Release installers associate `.odtv` with the existing ZIP import format.
 To use it, rename an exported `.opendesign-tv.zip` archive to end in `.odtv`.
 Some OS handlers match only the final extension of legacy double suffixes.

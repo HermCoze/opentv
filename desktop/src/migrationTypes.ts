@@ -1,13 +1,9 @@
 import type { identifyLibrary } from '../../server/projects/library-lock.ts';
 
+import type { Issue, Plan } from '../../shared/library-migration.ts';
+export type { Issue, Phase, Plan, Progress } from '../../shared/library-migration.ts';
+
 export type Root = ReturnType<typeof identifyLibrary>;
-export type Phase = 'planning' | 'stopping' | 'copying' | 'verifying' | 'switching' | 'restarting' | 'abandoning';
-export type Progress = { phase: Phase; bytes: number; total: number; reused: number };
-export type Issue = { code: string; file?: string; missing?: string };
-export type Plan = {
-  id: string; from: string; to: string; projects: number; links: number; files: number;
-  bytes: number; required: number; free: number; conflicts: string[]; problems: Issue[];
-};
 export type Operation = {
   id: string; source: Root; target: Root; revision: number; stamp: string; bytes: number; metadata: Record<string, string>;
 };

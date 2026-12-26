@@ -7,7 +7,7 @@
     "explicit": "Managed by the host",
     "env": "Set by OPENTV_PROJECTS_DIR. Remove this environment variable and restart to change folders.",
     "free": "Free space",
-    "change": "Change folder",
+    "change": "Switch only",
     "unavailable": "Temporarily unavailable",
     "back": "Switch back",
     "confirm": "Switch project folders?",
@@ -15,7 +15,7 @@
     "to": "New folder",
     "hidden": "Projects temporarily hidden: {projects} · Linked folders: {links}",
     "warning": "Switching does not copy existing projects or free space on the old drive. You can switch back at any time. Both folders keep their own changes.",
-    "hint": "Use an empty folder on a fixed local drive or a previous library. Pause sync and close external editors and tools first.",
+    "hint": "Migration copies existing projects to an empty folder on a fixed local drive. Switching alone copies nothing and also supports previous libraries. Pause sync and close external editors and tools first.",
     "save": "Save and restart",
     "cancel": "Cancel",
     "retry": "Retry",
@@ -45,7 +45,9 @@
     "diskCheck": "The drive check failed. Check permissions and retry.",
     "locatePrevious": "Locate previous folder",
     "legacy": "This older setting has no complete folder identity. Reconnect the original folder at the saved path, then retry or switch back.",
-    "verifyPath": "Verify this saved path before continuing. The older setting has no complete folder identity."
+    "verifyPath": "Verify this saved path before continuing. The older setting has no complete folder identity.",
+    "migrate": "Migrate to a new folder",
+    "pending": "Unfinished migration"
   },
   "zh-CN": {
     "label": "本地项目目录",
@@ -55,7 +57,7 @@
     "explicit": "由宿主管理",
     "env": "由环境变量 OPENTV_PROJECTS_DIR 指定。删除该变量并重启后即可更改。",
     "free": "可用空间",
-    "change": "更改目录",
+    "change": "只切换目录",
     "unavailable": "暂时无法读取",
     "back": "切回原目录",
     "confirm": "切换项目目录？",
@@ -63,7 +65,7 @@
     "to": "新目录",
     "hidden": "切换后将暂时隐藏 {projects} 个项目和 {links} 个关联文件夹。",
     "warning": "仅切换不会复制已有项目，也不会释放旧盘空间。可随时切回，两边的更改分别保留。",
-    "hint": "请选择本机固定盘上的空目录或已登记的旧库。请先暂停同步，关闭外部编辑器和工具。",
+    "hint": "迁移会将现有项目复制到本机固定盘上的空目录。只切换目录不会复制项目，也可切回已登记的旧库。请先暂停同步并关闭外部编辑器和工具。",
     "save": "保存并重启",
     "cancel": "取消",
     "retry": "重试",
@@ -93,7 +95,9 @@
     "diskCheck": "磁盘类型检查失败，请检查权限后重试。",
     "locatePrevious": "重新定位原目录",
     "legacy": "旧设置缺少完整的目录标识。请将原目录恢复到下方路径后重试，或切回原目录。",
-    "verifyPath": "旧设置缺少完整的目录标识。请核实下方路径后再继续。"
+    "verifyPath": "旧设置缺少完整的目录标识。请核实下方路径后再继续。",
+    "migrate": "迁移到新目录",
+    "pending": "未完成的迁移"
   },
   "ja-JP": {
     "label": "ローカルプロジェクトフォルダ",
@@ -103,7 +107,7 @@
     "explicit": "ホスト管理",
     "env": "環境変数 OPENTV_PROJECTS_DIR で指定されています。変数を削除して再起動すると変更できます。",
     "free": "空き容量",
-    "change": "フォルダを変更",
+    "change": "切り替えのみ",
     "unavailable": "現在読み取れません",
     "back": "元のフォルダに戻す",
     "confirm": "プロジェクトフォルダを切り替えますか？",
@@ -111,7 +115,7 @@
     "to": "新しいフォルダ",
     "hidden": "一時的に非表示になるプロジェクトは {projects} 件、リンク先は {links} 件です。",
     "warning": "既存のプロジェクトはコピーされず、元のドライブの空き容量は増えません。いつでも元に戻せます。変更は各フォルダに残ります。",
-    "hint": "内蔵ドライブの空フォルダか登録済みのフォルダを選び、同期を停止して外部ツールを閉じてください。",
+    "hint": "移行すると既存のプロジェクトを内蔵ドライブの空フォルダにコピーします。切り替えのみの場合はコピーせず、登録済みのライブラリも選べます。先に同期を停止し外部ツールを閉じてください。",
     "save": "保存して再起動",
     "cancel": "キャンセル",
     "retry": "再試行",
@@ -141,7 +145,9 @@
     "diskCheck": "ドライブの確認に失敗しました。権限を確認して再試行してください。",
     "locatePrevious": "以前のフォルダーを探す",
     "legacy": "以前の設定には完全な識別情報がありません。元のフォルダーを保存済みのパスに戻して再試行するか、以前のフォルダーに切り替えてください。",
-    "verifyPath": "以前の設定には完全な識別情報がありません。続行する前に保存済みのパスを確認してください。"
+    "verifyPath": "以前の設定には完全な識別情報がありません。続行する前に保存済みのパスを確認してください。",
+    "migrate": "新しいフォルダに移行",
+    "pending": "未完了の移行"
   },
   "ko-KR": {
     "label": "로컬 프로젝트 폴더",
@@ -151,7 +157,7 @@
     "explicit": "호스트에서 관리",
     "env": "환경 변수 OPENTV_PROJECTS_DIR로 지정되었습니다. 변수를 삭제하고 다시 시작하면 변경할 수 있습니다.",
     "free": "사용 가능 공간",
-    "change": "폴더 변경",
+    "change": "폴더만 전환",
     "unavailable": "일시적으로 읽을 수 없음",
     "back": "이전 폴더로 전환",
     "confirm": "프로젝트 폴더를 전환할까요?",
@@ -159,7 +165,7 @@
     "to": "새 폴더",
     "hidden": "프로젝트 {projects}개와 연결된 폴더 {links}개가 일시적으로 숨겨집니다.",
     "warning": "기존 프로젝트는 복사되지 않으며 이전 드라이브의 공간도 늘어나지 않습니다. 언제든 다시 전환할 수 있으며 변경 사항은 각 폴더에 남습니다.",
-    "hint": "로컬 고정 드라이브의 빈 폴더나 등록된 폴더를 선택하세요. 먼저 동기화를 일시 중지하고 외부 도구를 닫으세요.",
+    "hint": "이전하면 기존 프로젝트를 로컬 고정 드라이브의 빈 폴더로 복사합니다. 폴더만 전환하면 복사하지 않으며 등록된 라이브러리도 선택할 수 있습니다. 먼저 동기화를 일시 중지하고 외부 도구를 닫으세요.",
     "save": "저장 후 다시 시작",
     "cancel": "취소",
     "retry": "다시 시도",
@@ -189,6 +195,8 @@
     "diskCheck": "드라이브 확인에 실패했습니다. 권한을 확인하고 다시 시도하세요.",
     "locatePrevious": "이전 폴더 찾기",
     "legacy": "이전 설정에 폴더 식별 정보가 부족합니다. 원래 폴더를 저장된 경로에 다시 연결하고 재시도하거나 이전 폴더로 전환하세요.",
-    "verifyPath": "이전 설정에 폴더 식별 정보가 부족합니다. 계속하기 전에 저장된 경로를 확인하세요."
+    "verifyPath": "이전 설정에 폴더 식별 정보가 부족합니다. 계속하기 전에 저장된 경로를 확인하세요.",
+    "migrate": "새 폴더로 이전",
+    "pending": "완료되지 않은 이전"
   }
 }

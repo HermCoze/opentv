@@ -34,6 +34,7 @@ export async function libraryRequest(win: BrowserWindow, value: unknown, context
   const { paths } = storage;
   const api = await service(appRoot);
   return api.manageLibrary(location, win, value, {
+    openPrevious: async dir => (await import('electron')).shell.openPath(dir),
     env, maintenance: storage.maintenance, trusted, sidecar, restore: context.restore,
     protectedDirs: [path.join(paths.home, '.opentv'), path.join(paths.home, '.opentv-library-locks'),
       path.join(paths.temp, 'opentv-vision-face-cluster-v1'), paths.profile, paths.cache, paths.logs, path.dirname(location.configPath), appRoot,
@@ -42,7 +43,8 @@ export async function libraryRequest(win: BrowserWindow, value: unknown, context
       const result = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });
       return result.canceled ? undefined : result.filePaths[0];
     },
-    async save(work) {
+    async save(work, cancellable) {
+      if (cancellable) return context.afterCanvasSave('switch', work);
       win.setEnabled(false);
       try {
         await context.afterCanvasSave('switch', work);
@@ -136,7 +138,10 @@ export async function startLibrary(initial: ReturnType<typeof resolveProjectsLoc
   } catch (error) {
     return recover(api.failure(error));
   }
-  start(ready, ready.pendingList ? () => api.confirmLibrary(ready, context.env) : undefined);
+  start(ready, ready.pendingList ? async () => {
+    await api.confirmLibrary(ready, context.env);
+    delete ready.pendingList;
+  } : undefined);
 }
 
 async function showLibraryRecovery(initial: ReturnType<typeof resolveProjectsLocation>, context: Boot,

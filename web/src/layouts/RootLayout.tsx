@@ -24,6 +24,8 @@ import { CanvasDraftRecovery } from '../components/chrome/CanvasDraftRecovery';
 import { LazyStyle } from '../components/common/LazyStyle';
 import focusStyles from '../components/modals/modal-dialog.css?inline';
 import { LazyModalHost } from '../components/modals/LazyModalHost';
+import { refreshMigration, useMigration } from '../components/settings/libraryMigration';
+const LibraryMigrationDialog = lazy(() => import('../components/settings/LibraryMigrationDialog'));
 import { useUpdateReady } from '../components/updates/updateReady';
 const LazyUpdateReadyNotice = lazy(() => import('../components/updates/UpdateReadyNotice'));
 import { registerAppNavigate } from '../router/navigation';
@@ -109,11 +111,15 @@ export function RootLayout() {
   const importProjectZip = useAppStore((s) => s.importProjectZip);
   const pushToast = useAppStore((s) => s.pushToast);
   const updateReady = useUpdateReady();
+  const hosted = Boolean(use(PortalContainer));
+  const migration = useMigration(s => s.open);
+  useEffect(() => {
+    if (!mountedBuild && !hosted) void refreshMigration(true);
+  }, [hosted]);
 
   const [isBundleDragOver, setIsBundleDragOver] = useState(false);
   const bundleDragDepthRef = useRef(0);
 
-  const hosted = Boolean(use(PortalContainer));
   const voiceEnabled = useAppStore(s => s.runtimeConfig.killSwitches?.openSkydive !== false);
   useRuntimeConfig(hosted);
   const hostChrome = !hosted && isHostChromeMode();
@@ -538,6 +544,9 @@ export function RootLayout() {
 
       <LazyStyle id="desktop-focus" css={focusStyles} />
       <LazyModalHost />
+      {!mountedBuild && !hosted && migration && (
+        <Suspense fallback={null}><LibraryMigrationDialog initial={migration} /></Suspense>
+      )}
       {confirmation && (
         <ConfirmDialog
           open disablePointerDismissal title={confirmation.labels?.title ?? t.app.confirm} description={<span className="otv-confirm-message">{confirmation.message}</span>}

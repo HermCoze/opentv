@@ -1,0 +1,57 @@
+.otv-modal-backdrop:has(> .otv-copy) {
+  z-index: calc(var(--otv-sk-z-cursor) + 1);
+}
+.otv-copy {
+  overflow-wrap: anywhere;
+  font-size: var(--od-text-sm);
+  line-height: var(--od-leading-prose);
+}
+.otv-copy .otv-modal-body,
+.otv-copy-folders,
+.otv-copy-pending,
+.otv-copy-issues {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--od-space-12);
+}
+.otv-copy-folders span,
+.otv-copy-stats span {
+  color: var(--otv-text-2);
+  font-size: var(--od-text-xs);
+}
+.otv-copy code,
+.otv-copy-stats strong {
+  display: block;
+  user-select: text;
+  white-space: normal;
+}
+.otv-copy-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--od-space-12);
+}
+.otv-copy-note,
+.otv-copy-stats,
+.otv-copy-issues {
+  padding: var(--od-space-12);
+  border-radius: var(--otv-radius-sm);
+  background: var(--otv-surface-2);
+}
+.otv-copy-issues {
+  background: var(--otv-danger-soft);
+  color: var(--otv-danger);
+}
+.otv-copy-actions,
+.otv-copy .otv-modal-footer {
+  display: flex;
+  gap: var(--od-space-8);
+  flex-wrap: wrap;
+}
+.otv-copy-meter div {
+  display: flex;
+  justify-content: space-between;
+}
+.otv-copy-meter progress {
+  width: 100%;
+  accent-color: var(--otv-accent);
+}

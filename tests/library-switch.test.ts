@@ -632,3 +632,83 @@ test('first backup and missing cleanup files preserve the original error', async
     assert.equal(requireProjectsLocation(f.env).dir, f.old);
   }
 });
+
+test('migration commands bind the picker to a trusted owner and confirm through the listening sidecar', async t => {
+  const f = await fixture(t);
+  await f.start();
+  await f.create('studio');
+  const before = await snapshot(f.old);
+  const location = requireProjectsLocation(f.env);
+  const rejected = { error: 'failed' };
+  const bad = { ...f.options, trusted: () => false };
+  for (const action of ['copyPlan', 'copyStatus', 'copyCancel']) {
+    assert.deepEqual(await manageLibrary(location, f.owner, { action }, bad), rejected);
+  }
+  assert.deepEqual(await manageLibrary(location, f.owner, { action: 'copyPlan', dir: f.target }, f.options), rejected);
+  assert.deepEqual(await manageLibrary({ ...location, source: 'env' }, f.owner, { action: 'copyPlan' }, f.options), rejected);
+  const { preview } = await f.send({ action: 'copyPlan' });
+  assert.ok(preview);
+  assert.deepEqual(preview.problems, []);
+  const id = preview.id;
+  assert.deepEqual(await manageLibrary(location, {}, { action: 'start', id }, f.options), rejected);
+  for (const action of ['start', 'resume', 'abandon', 'forget', 'openPrevious']) {
+    assert.deepEqual(await manageLibrary(location, f.owner, { action, id }, bad), rejected);
+    assert.deepEqual(await manageLibrary(location, f.owner, { action, id, path: f.old }, f.options), rejected);
+  }
+  assert.equal((await f.send({ action: 'start', id })).outcome?.status, 'pendingRestart');
+  await f.start();
+  const current = requireProjectsLocation(f.env);
+  const owner = {};
+  const send = (value: unknown) => manageLibrary(current, owner, value, f.options);
+  assert.equal(current.dir, f.target);
+  assert.equal((await send({ action: 'copyStatus' })).migration?.last?.result, 'completed');
+  let opened: string | undefined;
+  f.options.openPrevious = async dir => { opened = dir; return ''; };
+  assert.deepEqual(await send({ action: 'openPrevious', id }), {});
+  assert.equal(opened, f.old);
+  await send({ action: 'copyDismiss' });
+  assert.equal((await manageLibrary(current, {}, { action: 'copyStatus' }, f.options)).migration?.last, undefined);
+  await f.create('after-copy');
+  assert.deepEqual(await snapshot(f.old), before);
+});
+
+test('migration cancellation is reachable while the service pauses and leaves the old library writable', async t => {
+  const f = await fixture(t);
+  const { preview } = await f.send({ action: 'copyPlan' });
+  assert.ok(preview);
+  let paused = false;
+  f.options.sidecar.quiesce = async () => {
+    paused = true;
+    assert.equal((await f.send({ action: 'copyProgress' })).progress?.phase, 'stopping');
+    await f.send({ action: 'copyCancel' });
+    return { state: 'idle', async resume() {}, async stopForSwitch() { return true; } };
+  };
+  const result = await f.send({ action: 'start', id: preview.id });
+  assert.ok(paused);
+  assert.equal(result.outcome?.status, 'cancelled');
+  assert.equal(requireProjectsLocation(f.env).dir, f.old);
+  await f.start();
+  await f.create('still-writable');
+});
+
+test('rollback shows a file-specific result once and keeps the unfinished migration accessible', async t => {
+  const f = await fixture(t);
+  await fs.writeFile(path.join(f.old, 'take.mov'), 'original');
+  const { preview } = await f.send({ action: 'copyPlan' });
+  assert.ok(preview);
+  assert.equal((await f.send({ action: 'start', id: preview.id })).outcome?.status, 'pendingRestart');
+  await fs.writeFile(path.join(f.target, 'take.mov'), 'changed');
+  const restored = await prepareLibrary(f.file, f.env);
+  assert.equal(restored.dir, f.old);
+  const { migration } = await f.send({ action: 'copyStatus' });
+  assert.equal(migration?.last?.result, 'rolledBack');
+  assert.equal(migration.last.reason?.file, 'take.mov');
+  assert.equal(migration.pending[0].id, preview.id);
+  assert.ok((await f.send({ action: 'openPrevious', id: preview.id })).error);
+  await f.send({ action: 'copyDismiss' });
+  const again = await manageLibrary(restored, {}, { action: 'copyStatus' }, f.options);
+  assert.equal(again.migration?.last, undefined);
+  assert.equal(again.migration?.dismissedCopy, preview.id);
+  assert.equal(again.migration?.pending[0].id, preview.id);
+  assert.equal(await fs.readFile(path.join(f.old, 'take.mov'), 'utf8'), 'original');
+});

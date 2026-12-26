@@ -1,3 +1,4 @@
+import type { Action, Pending, Result } from '../../shared/library-migration.ts';
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, opendir, readFile, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
@@ -15,12 +16,6 @@ import { issue, stop, type Issue, type Operation, type Plan, type Progress, type
 
 type Context = Omit<Options, 'pick'> & { progress?(value: Progress): void };
 type Ticket = Operation & { journalId: string };
-type Action = 'resume' | 'abandon' | 'forget';
-type Pending = { id: string; from?: string; to?: string; actions: Action[]; problem?: Issue };
-type Result = {
-  status: 'pendingRestart' | 'abandoned' | 'forgotten' | 'cancelled' | 'failed';
-  problems: Issue[]; reused?: number; retained?: boolean;
-};
 
 async function worker(action: Run['action'], op: Operation, context?: Pick<Context, 'signal' | 'progress'>, journal?: string) {
   const cancelled = new Int32Array(new SharedArrayBuffer(4));
@@ -110,13 +105,23 @@ async function destination(location: ProjectsLocation, dir: string, context: Con
   const metadata: Record<string, string> = {};
   if (empty) {
     for await (const entry of await opendir(dir)) {
-      if (!systemMetadata(entry)) stop('nonempty');
+      if (!systemMetadata(entry)) stop('nonempty', entry.name);
       const stat = await lstat(path.join(dir, entry.name), { bigint: true });
       regular(stat, target.volumeId);
       metadata[entry.name] = version(stat);
     }
   }
   return { source, target, metadata };
+}
+
+async function filesRemain(target: Root) {
+  match(target, identifyLibrary(target.path));
+  const folder = await opendir(target.path);
+  try {
+    const entry = await folder.read();
+    match(target, identifyLibrary(target.path));
+    return !!entry;
+  } finally { await folder.close(); }
 }
 
 export function migration(location: ProjectsLocation, context: Context) {
@@ -161,7 +166,7 @@ export function migration(location: ProjectsLocation, context: Context) {
     return current;
   }
 
-  async function checkAbandon(op: Ticket) {
+  async function checkPending(op: Ticket) {
     const { source, target } = await destination(location, op.target.path, context, false);
     match(op.target, target);
     const roots = new Map([[source.path, source]]);
@@ -185,9 +190,9 @@ export function migration(location: ProjectsLocation, context: Context) {
     return [...roots.values(), target];
   }
 
-  async function abandon(id: string): Promise<Result> {
-    const ticket = await readTicket(location, id);
-    const roots = await checkAbandon(ticket);
+  async function abandon(ticket: Ticket): Promise<Result> {
+    const { id } = ticket;
+    const roots = await checkPending(ticket);
     let result: Result | undefined;
     await context.save(async () => {
       let stopped = false;
@@ -207,12 +212,9 @@ export function migration(location: ProjectsLocation, context: Context) {
         }, async () => {
           const current = await readTicket(location, id);
           match(ticket.target, current.target);
-          await checkAbandon(current);
+          await checkPending(current);
           const { plan } = await worker('abandon', current, context, manifest(current));
-          match(current.target, identifyLibrary(current.target.path));
-          const folder = await opendir(current.target.path);
-          let retained: boolean;
-          try { retained = !!(await folder.read()); } finally { await folder.close(); }
+          const retained = await filesRemain(current.target);
           await cleanup(location, current);
           result = { status: 'abandoned', retained, problems: plan.problems };
         });
@@ -236,7 +238,7 @@ export function migration(location: ProjectsLocation, context: Context) {
         const op = await readTicket(location, id);
         item.from = op.source.path;
         item.to = op.target.path;
-        await checkAbandon(op);
+        await checkPending(op);
         item.actions.unshift('abandon');
         await checkRevision(op);
         match(op.source, identifyLibrary(location.dir));
@@ -267,11 +269,16 @@ export function migration(location: ProjectsLocation, context: Context) {
   }
 
   async function execute(action: 'start' | Action, id: string): Promise<Result> {
+    let abandoning: Ticket | undefined;
     try {
       if (!context.trusted()) stop('invalid');
       if (action === 'forget') return await context.maintenance.run(() => forget(id));
-      if (action === 'abandon') return await context.maintenance.run(() => abandon(id));
-      const op = action === 'start' ? selected : await readTicket(location, id);
+      if (action === 'abandon') return await context.maintenance.run(async () => {
+        abandoning = await readTicket(location, id);
+        return abandon(abandoning);
+      });
+      const ticket = action === 'resume' ? await readTicket(location, id) : undefined;
+      const op = ticket ?? selected;
       if (!op || op.id !== id) stop('stale');
       selected = undefined;
       await checkRevision(op);
@@ -284,10 +291,11 @@ export function migration(location: ProjectsLocation, context: Context) {
           restart: {
             check,
             async validate() {
+              if (ticket) await checkPending(ticket);
               const current = await validate(op, action);
               await checkAttributes(op.source.path, context.env, context.signal);
-              const ticket = action === 'start' ? await createTicket(location, op) : await readTicket(location, id);
-              const result = await worker('copy', op, context, await checkJournal(ticket));
+              const currentTicket = action === 'start' ? await createTicket(location, op) : await readTicket(location, id);
+              const result = await worker('copy', op, context, await checkJournal(currentTicket));
               reused = result.reused;
               check();
               context.progress?.({ phase: 'switching', bytes: op.bytes, total: op.bytes, reused: result.reused });
@@ -307,7 +315,12 @@ export function migration(location: ProjectsLocation, context: Context) {
       if (reused === undefined) stop('drafts');
       return { status: 'pendingRestart', problems: [], reused };
     } catch (error) {
-      const retained = action === 'abandon' ? { retained: true } : {};
+      const retained = action === 'abandon' ? {
+        retained: !abandoning || await filesRemain(abandoning.target).catch(() => {
+          console.warn('Could not verify whether the migration destination is empty');
+          return true;
+        }),
+      } : {};
       if (context.signal?.aborted) return { status: 'cancelled', problems: [], ...retained };
       return { status: 'failed', problems: [issue(error)], ...retained };
     }

@@ -5,16 +5,12 @@ import text from '@shared/library-text.json';
 import { formatStorage, storageText } from '@shared/storage';
 import { getHost, library, storage } from '../../host';
 import { useAppStore } from '../../store/useAppStore';
+import { requestLibrary as request, useMigration, refreshMigration } from './libraryMigration';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 
 declare const __OPENTV_MOUNTED__: boolean;
 const mounted = typeof __OPENTV_MOUNTED__ !== 'undefined' && __OPENTV_MOUNTED__;
 const pathStyle = { overflowWrap: 'anywhere', userSelect: 'text' } as const;
-
-async function request(command: LibraryCommand): Promise<LibraryResult> {
-  const result = await getHost().invoke<LibraryResult>(library, 'manage', command);
-  return result.ok && result.data ? result.data : { error: 'failed' };
-}
 
 export function LibrarySettings({ mode, refresh }: { mode: 'storage' | 'privacy' | 'empty'; refresh?: boolean }) {
   const locale = useAppStore(s => s.locale);
@@ -22,6 +18,8 @@ export function LibrarySettings({ mode, refresh }: { mode: 'storage' | 'privacy'
   const healthPath = useAppStore(s => s.health?.projectsDir);
   const selectSection = useAppStore(s => s.setSettingsSection);
   const canManage = !mounted && getHost().surface === 'desktop' && getHost().available(library);
+  const unfinished = useMigration(s => !!s.status?.pending.length);
+  const unavailable = useMigration(s => s.unavailable);
   const [info, setInfo] = useState<LibraryInfo>();
   const [state, setState] = useState<LibraryResult>({});
   const [busy, setBusy] = useState(false);
@@ -101,6 +99,18 @@ export function LibrarySettings({ mode, refresh }: { mode: 'storage' | 'privacy'
       {info?.draftDirs?.map(dir => <div key={dir} data-testid="library-unsaved">{t.unsaved.replace('{path}', () => dir)}</div>)}
       {error && <div role="alert">{t[error]} {tools?.join(' · ')}</div>}
       <div style={{ display: 'flex', gap: 'var(--od-space-8)', flexWrap: 'wrap' }}>
+        {mode === 'storage' && info && (info.source === 'config' || info.source === 'default') && <>
+          <Button size="sm" variant="primary" data-testid="library-migrate" disabled={busy}
+            onClick={() => useMigration.setState({ open: 'plan' })}>{t.migrate}</Button>
+          {unfinished && <Button size="sm" variant="secondary" data-testid="library-pending"
+            onClick={async () => {
+              await refreshMigration();
+              if (useMigration.getState().status?.pending.length) useMigration.setState({ open: 'status' });
+            }}>{t.pending}</Button>}
+          {unavailable && <Button size="sm" variant="secondary" onClick={() => void refreshMigration(true)}>
+            {t.pending} · {t.retry}
+          </Button>}
+        </>}
         {mode === 'storage' && (
           <Button size="sm" variant="secondary" data-testid="library-change" disabled={disabled}
             onClick={() => void run({ action: 'choose' })}>{t.change}</Button>
