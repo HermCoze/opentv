@@ -45,13 +45,14 @@ import type {
   RemakeLibraryItem,
 } from '@shared/remake-types';
 import { productMediaUrl } from '../../api/transport';
-import { formatCopy, remakeApi, remakeErrorMessage } from '../../api/remake';
+import { formatCopy, localizedRemakeError, remakeApi, remakeErrorMessage } from '../../api/remake';
 import { editedPortraitRisk, hasLiveCast, LIVE_ACTION_STYLE, liveGenre, preferDirectScene, recommendProductionVideo, recommendScriptVideo, supportsCastPortrait } from '@shared/adapt-production';
 import {
   episodeLimitWarning, MAX_EPISODE_SEC, planShotTiming, runtimeSec, supportsTimedTakes, timingNote,
 } from '@shared/adapt-timing';
 import type { AdaptProductionSettings } from '@shared/types';
 import { buildAdaptStoryboardPath } from '../../router/paths';
+import { AnalysisFailure } from './AnalysisFailure';
 import { useI18n } from '../../store/useI18n';
 import { isApiMounted } from '../../api/transport';
 import { useLinkPreview } from './useLinkPreview';
@@ -812,13 +813,9 @@ function BreakdownPanel({ label, children }: { label: string; children: React.Re
   );
 }
 
-// ---------------------------------------------------------------------------
-// Studio
-// ---------------------------------------------------------------------------
-
 export function AdaptStudio() {
   const navigate = useNavigate();
-  const { app, home, remake: { studio: t } } = useI18n();
+  const { app, home, creationFailure, remake: { studio: t } } = useI18n();
   const locale = useAppStore(s => s.locale);
   const isZh = locale === 'zh-CN';
   const steps = [t.breakdown, t.cast, t.shoot];
@@ -850,7 +847,7 @@ export function AdaptStudio() {
 
   const [analyzing, setAnalyzing] = useState(false);
   const [analyzeStatus, setAnalyzeStatus] = useState('');
-  const [analyzeError, setAnalyzeError] = useState<string | null>(null);
+  const [analyzeError, setAnalyzeError] = useState<string | { error: unknown } | null>(null);
   const [analysis, setAnalysis] = useState<AdaptAnalysis | null>(null);
   const [selectedCharId, setSelectedCharId] = useState<string | null>(null);
 
@@ -1321,7 +1318,7 @@ export function AdaptStudio() {
         pushToast(formatCopy(t.success, { people: res.characters.length, ideas: res.suggestions.length }), 'success');
       }
     } catch (err) {
-      setAnalyzeError(remakeErrorMessage(err, t.failed, t.linkErrors));
+      setAnalyzeError({ error: err });
     } finally {
       setAnalyzing(false);
       setAnalyzeStatus('');
@@ -1346,7 +1343,7 @@ export function AdaptStudio() {
       setSelectedSugId(suggestions[0]?.id ?? '');
       pushToast('已为你换上一批全新的 3 套改编方向', 'success');
     } catch (err) {
-      setDraftError(remakeErrorMessage(err, '换一批建议失败，请稍后重试。'));
+      setDraftError(localizedRemakeError(err, t.linkErrors) ?? creationFailure.analysis);
     } finally {
       setRegeneratingSuggestions(false);
     }
@@ -1937,7 +1934,7 @@ export function AdaptStudio() {
                   description={t.linkErrors[videoLink.error as keyof typeof t.linkErrors] ?? t.linkErrors.DOWNLOAD_FAILED}
                   action={<Button variant="secondary" size="sm" onClick={() => changeSource('upload')}>{t.kind.upload}</Button>} />
               )}
-              {analyzeError && <Alert variant="error" description={analyzeError} />}
+              {analyzeError && <AnalysisFailure failure={analyzeError} />}
 
               {!reuseMatch && (
                 <div className="adp-composer-foot">

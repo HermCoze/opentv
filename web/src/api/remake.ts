@@ -351,15 +351,24 @@ export function remakeErrorCode(err: unknown): string | null {
  * Server messages are English only. `codeMessages` maps the stable error codes to
  * localized copy (plus a `network` entry for requests that never reached the server).
  */
+export function localizedRemakeError(
+  err: unknown,
+  codeMessages?: Readonly<Record<string, string>>,
+  networkFallback?: string,
+): string | undefined {
+  const code = remakeErrorCode(err);
+  if (code && codeMessages && Object.hasOwn(codeMessages, code)) return codeMessages[code];
+  const unreachable = (err instanceof ApiError && err.status === 0) || err instanceof TypeError;
+  return unreachable ? codeMessages?.network ?? networkFallback : undefined;
+}
+
 export function remakeErrorMessage(
   err: unknown,
   fallback: string,
   codeMessages?: Readonly<Record<string, string>>,
 ): string {
-  const code = remakeErrorCode(err);
-  if (code && codeMessages && Object.hasOwn(codeMessages, code)) return codeMessages[code];
-  const unreachable = (err instanceof ApiError && err.status === 0) || err instanceof TypeError;
-  if (unreachable) return codeMessages?.network ?? fallback;
+  const localized = localizedRemakeError(err, codeMessages, fallback);
+  if (localized !== undefined) return localized;
   if (err instanceof Error && err.message) return err.message;
   return fallback;
 }

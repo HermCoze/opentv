@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import RiArrowRightLine from 'open-design-ui/icons/arrow-right-line';
+import { CreationFailure } from '../common/CreationFailure';
 import { FeaturedTemplateCard } from './FeaturedTemplateCard';
 import { Button } from 'open-design-ui/button';
 import { normalizeTrackingTemplateId } from '@shared/tracking-config';
@@ -270,6 +271,7 @@ export function FeaturedTemplateWall({
     : items;
   const remainingCount = items.length - displayedItems.length;
 
+  const [openFailure, setOpenFailure] = useState<{ error: unknown } | null>(null);
   const onOpenCanvas = async (
     item: FeaturedCanvasCase,
     trigger: 'card_direct' | 'detail_modal' = 'card_direct',
@@ -288,6 +290,7 @@ export function FeaturedTemplateWall({
       trigger,
       ...(typeof position === 'number' ? { position } : {}),
     });
+    setOpenFailure(null);
     onOpeningChange(item.id);
     try {
       const title = zh ? item.titleZh : item.titleEn;
@@ -331,7 +334,7 @@ export function FeaturedTemplateWall({
         'success',
       );
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : 'Failed to open template', 'error');
+      setOpenFailure({ error: err });
     } finally {
       onOpeningChange(null);
     }
@@ -435,6 +438,7 @@ export function FeaturedTemplateWall({
         )}
       </div>
 
+      {openFailure !== null && <CreationFailure message={t.creationFailure.template} error={openFailure.error} />}
       {displayedItems.length === 0 ? (
         <div className="otv-featured-empty">
           {zh ? '当前分类暂无模板' : 'No templates in this category yet'}

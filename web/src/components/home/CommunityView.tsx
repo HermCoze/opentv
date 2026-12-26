@@ -348,8 +348,8 @@ export function CommunityView({ mode }: { mode: 'academy' | 'featured' | 'challe
         locale === 'zh-CN' ? `已复用模板「${tpl.name}」并创建本地项目` : `Created project from template "${tpl.name}"`,
         'success',
       );
-    } catch (err) {
-      pushToast(err instanceof Error ? err.message : 'Failed to instantiate template', 'error');
+    } catch {
+      pushToast(t.creationFailure.template, 'error');
     } finally {
       setOpeningId(null);
     }

@@ -55,6 +55,7 @@ import {
 } from '../../utils/composerFiles';
 import { FeaturedTemplateWall } from './FeaturedTemplateWall';
 import { HomeImportMenu } from './HomeImportMenu';
+import { homePrompt } from './homePrompt';
 import { HomeExamples } from './HomeExamples';
 import { HomeSeedanceBanner } from './HomeSeedanceBanner';
 import { ProjectListNotice } from './ProjectListNotice';
@@ -106,20 +107,17 @@ export function HomeView() {
   // Show the submitted draft while setup awaits confirmation without copying it to the signed-in account.
   const setupPrompt = useAppStore(s => s.modal?.kind === 'provider-setup' && s.modal.pendingAction?.kind === 'home-launch'
     ? s.modal.pendingAction.draft.content : undefined);
-  const savedPrompt = useMemo(() => {
-    try { return storageKey && drafts.get(storageKey); }
-    catch { return null; }
-  }, [drafts, storageKey]);
-  const prompt = texts[scope] ?? savedPrompt ?? '';
+  const draft = useMemo(() => homePrompt(drafts, scope, storageKey), [drafts, scope, storageKey]);
+  const savedPrompt = useMemo(() => draft.read(), [draft]);
+  const prompt = texts[scope] ?? savedPrompt;
   const [draftTracking] = useState(createHomeDraftTracking);
   const composingRef = useRef<boolean>(false);
   const setPrompt = useCallback((next: React.SetStateAction<string>) => {
     const value = typeof next === 'function' ? next(prompt) : next;
     // Acceptance may arrive after navigation unmounted the composer.
-    try { if (storageKey) drafts.set(storageKey, value); }
-    catch { /* Keep editing in memory if storage is full or disabled. */ }
+    draft.write(value);
     updateTexts(prev => ({ ...prev, [scope]: value }));
-  }, [scope, storageKey, drafts, prompt]);
+  }, [scope, draft, prompt]);
   const example = useExampleReplacement(scope, { title: '', text: prompt }, next => setPrompt(next.text));
   const markDraftEditedIfNeeded = (value: string) => {
     if (composingRef.current) return;
