@@ -1,5 +1,7 @@
+import { assertActiveLibrary } from '../projects/library-scope.ts';
+import { mkdirSync } from '../projects/project-files.ts';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { digest, lockGuard, Reservations } from './media-guard.ts';
@@ -40,6 +42,7 @@ export function reserveImage(file: string) {
 
 function withLedger<T>(file: string, run: (db: DatabaseSync) => T) {
   // Even a SELECT must be able to roll back a hot journal after a process crash.
+  assertActiveLibrary();
   const db = new DatabaseSync(file);
   try {
     db.exec('PRAGMA busy_timeout=5000');

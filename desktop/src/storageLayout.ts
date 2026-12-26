@@ -1,3 +1,4 @@
+import { createMaintenance } from './maintenance.ts';
 import { randomUUID } from 'node:crypto';
 import { lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -75,5 +76,5 @@ function ensureLayout(paths: Paths, startup = false): boolean {
 // Publish the manifest before Settings opens, but check it again for each operation.
 export function initializeStorage(paths: Paths) {
   ensureLayout(paths, true);
-  return { paths, writable: () => ensureLayout(paths) };
+  return { paths, maintenance: createMaintenance(), writable: () => ensureLayout(paths) };
 }

@@ -31,13 +31,14 @@ export interface ProjectsLocation {
   configPath: string;
   revision: number;
   activeId?: string;
+  volumeId?: string;
   knownRoots: KnownProjectRoot[];
   overriddenByEnv: boolean;
 }
 
 interface LocationError {
   ok: false;
-  errorCode: 'invalid_env' | 'corrupt_config' | 'unsupported_version' | 'invalid_config' | 'read_error';
+  errorCode: 'invalid_env' | 'corrupt_config' | 'unsupported_version' | 'invalid_config' | 'read_error' | 'recovery_required';
   message: string;
   configPath: string;
   source: 'env' | 'config';
@@ -60,14 +61,17 @@ function validRoot(root: unknown, fields: string[]): root is ProjectRoot {
   return ['id', 'volumeId', ...fields].every(key => !(key in root) || typeof Reflect.get(root, key) === 'string');
 }
 
-function readPreference(configPath: string): ProjectsLocation | LocationError | undefined {
+export function readPreference(configPath: string): ProjectsLocation | LocationError | undefined {
   const invalid = (errorCode: LocationError['errorCode']): LocationError => ({
     ok: false, errorCode, configPath, source: 'config', message: `Cannot load projects-location.json (${errorCode}).`,
   });
   let text: string;
   try {
     const info = lstatSync(configPath, { throwIfNoEntry: false });
-    if (!info) return;
+    if (!info) {
+      if (lstatSync(configPath + '.previous', { throwIfNoEntry: false })) return invalid('recovery_required');
+      return;
+    }
     if (!info.isFile()) return invalid('read_error');
     text = readFileSync(configPath, 'utf8');
   } catch {
@@ -86,7 +90,8 @@ function readPreference(configPath: string): ProjectsLocation | LocationError | 
       !config.knownRoots.every(root => validRoot(root, ['label', 'lastUsedAt']))) return invalid('invalid_config');
   return {
     ok: true, source: 'config', configPath, dir: path.resolve(config.active.path), revision: config.revision,
-    ...(config.active.id && { activeId: config.active.id }), overriddenByEnv: false,
+    ...(config.active.id !== undefined && { activeId: config.active.id }), overriddenByEnv: false,
+    ...(config.active.volumeId !== undefined && { volumeId: config.active.volumeId }),
     knownRoots: config.knownRoots.map(root => ({ ...root, path: path.resolve(root.path) })),
   };
 }
@@ -125,9 +130,17 @@ export function resolveProjectsLocation(env: NodeJS.ProcessEnv, options: Locatio
   };
 }
 
+export class ProjectsLocationError extends Error {
+  readonly code: LocationError['errorCode'];
+  constructor(result: LocationError) {
+    super(result.message);
+    this.code = result.errorCode;
+  }
+}
+
 export function requireProjectsLocation(env: NodeJS.ProcessEnv, options?: LocationOptions): ProjectsLocation {
   const result = resolveProjectsLocation(env, options);
-  if (!result.ok) throw new Error(result.message);
+  if (!result.ok) throw new ProjectsLocationError(result);
   return result;
 }
 

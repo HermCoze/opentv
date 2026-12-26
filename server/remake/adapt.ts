@@ -1,6 +1,6 @@
+import { copyFile, mkdir, mkdtemp, rename, rm, writeFile, lstat, readdir, readFile, stat } from '../projects/project-files.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { extractActionEvidence } from './action-evidence.ts';

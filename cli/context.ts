@@ -1,5 +1,6 @@
-import { existsSync } from 'node:fs';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { identifyLibrary, LibraryError } from '../server/projects/library-lock.ts';
+import { existsSync, lstatSync } from 'node:fs';
+import { readFile, rm, writeFile } from '../server/projects/project-files.ts';
 import os from 'node:os';
 import path from 'node:path';
 import type { ParsedArgv } from './args.ts';
@@ -68,11 +69,40 @@ export async function readProjectBinding(cwd: string): Promise<DiscoveredProject
   }
 }
 
+// The local server may first disclose its library in the health response.
+// Pin the binding and its ancestors now, before that round trip can race a
+// mount change. A directory's mtime changes during normal project creation.
+export function pinBinding(filePath: string) {
+  const ancestors: Array<ReturnType<typeof identifyLibrary> & { dir: string }> = [];
+  for (let dir = path.dirname(filePath); ; dir = path.dirname(dir)) {
+    ancestors.push({ dir, ...identifyLibrary(dir) });
+    if (dir === path.dirname(dir)) break;
+  }
+  const read = () => lstatSync(filePath, { bigint: true, throwIfNoEntry: false });
+  const file = read();
+  return {
+    filePath,
+    assertCurrent() {
+      for (const expected of ancestors) {
+        const root = identifyLibrary(expected.dir);
+        if (root.id !== expected.id || root.volumeId !== expected.volumeId) throw new LibraryError('library_replaced');
+      }
+      const current = read();
+      if (current?.ino !== file?.ino || current?.dev !== file?.dev || current?.ctimeNs !== file?.ctimeNs) {
+        throw new LibraryError('library_replaced');
+      }
+    },
+  };
+}
+
+export type BindingTarget = { filePath: string; assertCurrent?: () => void };
+
 export async function writeProjectBinding(
-  cwd: string,
+  target: BindingTarget | undefined,
   binding: Omit<ProjectBinding, 'updatedAt'> & { updatedAt?: string },
 ): Promise<DiscoveredProjectBinding> {
-  const filePath = path.join(path.resolve(cwd), PROJECT_BINDING_FILENAME);
+  if (!target) throw new LibraryError('library_missing');
+  const { filePath } = target;
   const payload: ProjectBinding = {
     projectId: binding.projectId,
     ...(binding.canvasId ? { canvasId: binding.canvasId } : {}),
@@ -80,16 +110,16 @@ export async function writeProjectBinding(
     ...(binding.rootDir ? { rootDir: binding.rootDir } : {}),
     updatedAt: binding.updatedAt ?? new Date().toISOString(),
   };
+  target.assertCurrent?.();
   await writeFile(filePath, JSON.stringify(payload, null, 2) + '\n', 'utf8');
   return { filePath, binding: payload };
 }
 
-export async function clearProjectBinding(cwd: string): Promise<{ removed: boolean; filePath: string | null }> {
-  const directPath = path.join(path.resolve(cwd), PROJECT_BINDING_FILENAME);
-  const target = existsSync(directPath) ? directPath : findProjectBindingFile(cwd);
+export async function clearProjectBinding(target: BindingTarget | undefined) {
   if (!target) return { removed: false, filePath: null };
-  await rm(target, { force: true });
-  return { removed: true, filePath: target };
+  target.assertCurrent?.();
+  await rm(target.filePath, { force: true });
+  return { removed: true, filePath: target.filePath };
 }
 
 export async function resolveProjectCanvas(

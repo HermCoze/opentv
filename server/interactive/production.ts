@@ -1,9 +1,9 @@
-import { execFile } from 'node:child_process';
+import { mkdir, rename, rm } from '../projects/project-files.ts';
+import { runCommand as run } from '../child-processes.ts';
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, mkdir, mkdtemp, readFile, rename, rm, stat } from 'node:fs/promises';
+import { lstat, mkdtemp, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { buildAssetUrl, isSafeRelativeAssetPath, localAssetLocation } from '../../shared/asset-urls.ts';
 import {
   applyMediaSwap, fixOutOfBoundsEvents, getIncomingParentNodeIds, getStoryNodeProductionStage, getTopologicalStoryNodeOrder,
@@ -61,7 +61,6 @@ export function composeNodeGenerationPrompt(story: InteractiveStoryDocument, nod
   return [...styles, ...cast, shot, cue].filter(Boolean).join('\n');
 }
 
-const run = promisify(execFile);
 const videoFormats = 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi';
 
 async function nonempty(file: string) {

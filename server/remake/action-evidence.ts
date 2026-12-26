@@ -1,5 +1,6 @@
+import { copyFile, mkdtemp, rm } from '../projects/project-files.ts';
 import { runCommand as run } from '../child-processes.ts';
-import { copyFile, mkdtemp, rm, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { readScreenCaptions } from './caption-evidence.ts';
 

@@ -1,6 +1,6 @@
+import { createWriteStream } from './project-files.ts';
 import { BRAND } from '../../shared/brand.ts';
 import { MAX_ARCHIVE_BYTES } from '../../shared/project-archive.ts';
-import { createWriteStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { Transform } from 'node:stream';

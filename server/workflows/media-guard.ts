@@ -1,3 +1,4 @@
+import { assertActiveLibrary } from '../projects/library-scope.ts';
 import { hash } from 'node:crypto';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -7,6 +8,7 @@ export const digest = (value: string) => hash('sha256', value);
 
 // Images and videos use distinct paths and ledgers.
 export function lockGuard(file: string, busy: (cause: unknown) => Error) {
+  assertActiveLibrary();
   const guard = new DatabaseSync(path.toNamespacedPath(file));
   try {
     guard.exec('BEGIN IMMEDIATE');

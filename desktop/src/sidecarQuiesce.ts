@@ -65,3 +65,26 @@ export async function quiesce(child: ChildProcess | null, interrupt: boolean): P
   }
   return { state, resume };
 }
+
+// A library change must prove that this exact paused child exited. Unlike
+// ordinary quit, a deadline or a failed IPC send never escalates to a signal.
+export function stopPaused(child: ChildProcess) {
+  return new Promise<boolean>((resolve, reject) => {
+    const timer = setTimeout(unconfirmed, 6500);
+    function unconfirmed() {
+      clearTimeout(timer);
+      child.off('exit', exited);
+      reject(new Error('Library shutdown unconfirmed'));
+    }
+    function exited(code: number | null, signal: NodeJS.Signals | null) {
+      clearTimeout(timer);
+      resolve(code === 0 && !signal);
+    }
+    child.once('exit', exited);
+    try {
+      child.send('opentv:shutdown', error => { if (error) unconfirmed(); });
+    } catch {
+      unconfirmed();
+    }
+  });
+}

@@ -1,3 +1,4 @@
+import { assertActiveLibrary } from './projects/library-scope.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile, spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 
@@ -101,6 +102,7 @@ export const spawnManaged = ((file: string, args: string[] | SpawnOptions = [], 
   const signal = jobSignals.getStore();
   signal?.throwIfAborted();
   const opts = Array.isArray(args) ? options : args;
+  assertActiveLibrary();
   const child = spawn(file, Array.isArray(args) ? args : [], {
     ...opts, windowsHide: opts.windowsHide ?? true, detached: process.platform !== 'win32',
   });

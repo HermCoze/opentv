@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, open, readFile, rm } from 'node:fs/promises';
+import { mkdir, open, readFile, rm } from '../projects/project-files.ts';
+import { LibraryError } from '../projects/library-lock.ts';
 import path from 'node:path';
 import type { ScultaStatus } from '../../shared/types.ts';
 
@@ -44,6 +45,7 @@ export async function probeBundledSculta(dir: string, signal: AbortSignal | unde
     if (output?.ok !== true) throw new ScultaSetupError('runtime');
     return { mode: 'bundled' as const, command: process.execPath, prefixArgs: [cli], binaryPath: cli, version: String(pkg.version) };
   } catch (error) {
+    if (error instanceof LibraryError) throw error;
     signal?.throwIfAborted();
     if (error instanceof ScultaSetupError) throw error;
     const code = (error as NodeJS.ErrnoException).code;
@@ -76,6 +78,7 @@ export async function prepareScultaFolders(root: string, folders: string[]) {
 }
 
 export function scultaStorageError(cause: unknown) {
+  if (cause instanceof LibraryError) return cause;
   const code = cause instanceof Error && 'code' in cause && typeof cause.code === 'string' ? cause.code : 'SCULTA_STORAGE';
   return Object.assign(new ScultaSetupError('storage'), { code, cause });
 }

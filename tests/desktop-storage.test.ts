@@ -649,3 +649,14 @@ test('the projects folder still opens when one project is unreadable', {
   await assert.rejects(reveal(), /Folder unavailable/);
   assert.deepEqual(opened, [paths.projects]);
 });
+
+test('projects reveal uses the effective custom root and never falls back when disconnected', async t => {
+  const { paths } = await fixture(t);
+  const projects = path.join(paths.home, 'custom library');
+  await mkdir(projects);
+  const inventory = createInventory({ ...paths, projects });
+  assert.equal(await inventory.folder('projects'), projects);
+  await rm(projects, { recursive: true });
+  assert.equal(await inventory.folder('projects'), undefined);
+  await assert.rejects(lstat(projects), { code: 'ENOENT' });
+});

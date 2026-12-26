@@ -1,3 +1,5 @@
+import { rm } from 'node:fs/promises';
+import type { TestContext } from 'node:test';
 import { createServer as createStudio, type ServerOptions } from '../../server/index.ts';
 
 // Hono's in-process request helper has no HTTP transport. Supply the same peer
@@ -13,4 +15,15 @@ export async function createServer(options: ServerOptions = {}) {
     return request(input, { ...init, headers }, env ?? { incoming: { socket } }, executionCtx);
   };
   return server;
+}
+
+// Node runs after hooks in registration order. Windows cannot unlink the
+// SQLite writer lock under the test home until the listening server exits.
+export function cleanupServerHome(t: TestContext, home: string, maxRetries: number) {
+  const cleanup: Array<() => void | Promise<void>> = [];
+  t.after(async () => {
+    for (const close of cleanup.reverse()) await close();
+    await rm(home, { recursive: true, force: true, maxRetries });
+  });
+  return (close: () => void | Promise<void>) => cleanup.push(close);
 }

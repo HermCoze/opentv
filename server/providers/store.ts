@@ -28,7 +28,7 @@ import { compatibleMediaFallback, isArkMediaModel, isArkProvider, missingArkKey,
 import { isMusicTrack, supportsCompatibleMusic } from './compatible-music.ts';
 import { compatibleSfxDefault } from './compatible-sfx.ts';
 import { accountModality, missingAccountModelMessage, requiresSpecializedModel } from '../../shared/account-models.ts';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from '../projects/project-files.ts';
 import path from 'node:path';
 import { appendTextPath } from './text-url.ts';
 import { initializeLocale } from './initial-locale.ts';

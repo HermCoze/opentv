@@ -1,5 +1,6 @@
+import { rm } from '../projects/project-files.ts';
 import { createHash } from 'node:crypto';
-import { lstat, readdir, rm } from 'node:fs/promises';
+import { lstat, readdir } from 'node:fs/promises';
 import path from 'node:path';
 
 export function hash(value: string) {

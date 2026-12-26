@@ -343,16 +343,17 @@ export async function openStudioCanvas(
   // 4. Check the requested library before returning any fallback URL, including the DSH panel.
   const runtime = await readRuntimeState(resolveRuntimeStatePath(env)).catch(() => null);
   const location = requireProjectsLocation(env);
-  if (runtime && location.source !== 'default' && !sameProjectRoot(runtime.projectsDir, location.dir)) {
+  const fallback = `http://127.0.0.1:${Number((!isDshHost && env.OPENTV_PORT) || env.PORT) || DEFAULT_OPENTV_PORT}`;
+  if (location.source !== 'default' && (runtime ? !sameProjectRoot(runtime.projectsDir, location.dir)
+    : !await probeOriginHealth(fallback, undefined, location.dir))) {
     return { ok: true, mode: 'url-only', view, hint: 'Studio is using a different projects directory. Open the requested library first.' };
   }
 
   if (isDshHost) {
-    const fallbackOrigin = `http://127.0.0.1:${Number(env.PORT) || DEFAULT_OPENTV_PORT}`;
     return {
       ok: true,
       mode: 'dsh-panel',
-      studioUrl: buildStudioUrl(fallbackOrigin, {
+      studioUrl: buildStudioUrl(fallback, {
         projectId: options.projectId,
         canvasId: options.canvasId,
         view,
@@ -364,7 +365,7 @@ export async function openStudioCanvas(
     };
   }
 
-  const origin = runtime?.origin || `http://127.0.0.1:${Number(env.OPENTV_PORT || env.PORT) || DEFAULT_OPENTV_PORT}`;
+  const origin = runtime?.origin || fallback;
   const studioUrl = runtime?.apiToken ? desktopLink(runtime.mcpProfile, options)
     : buildStudioUrl(origin, { projectId: options.projectId, canvasId: options.canvasId, view });
   return {

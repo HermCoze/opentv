@@ -1,3 +1,4 @@
+import { LibraryError } from './library-lock.ts';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Context } from 'hono';
@@ -7,6 +8,7 @@ import type { ProjectStore } from './store.ts';
 import { MalformedProjectFileError, ProjectSchemaError } from './schema.ts';
 
 export function readIssueCode(error: unknown): ProjectListIssue['code'] {
+  if (error instanceof LibraryError) throw error;
   if (error instanceof MalformedProjectFileError) return 'corrupt_metadata';
   if (error instanceof ProjectSchemaError) return 'invalid_schema';
   const code = (error as NodeJS.ErrnoException).code;
@@ -44,7 +46,8 @@ export async function projectListResponse(
   try {
     const projects = await store.listProjects(message => warnings.add(message), issue => issues.push(issue));
     return c.json({ projects: projects.map(clientProject), warnings: warnings.size ? [...warnings] : undefined, issues });
-  } catch {
+  } catch (error) {
+    if (error instanceof LibraryError) throw error;
     return c.json({ error: 'Could not load projects' }, 500);
   }
 }

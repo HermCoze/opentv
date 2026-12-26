@@ -2,7 +2,7 @@ import { requiresPlatformResolver } from '../../shared/remake-link.ts';
 import { resolver } from './resolver.ts';
 import { runCommand } from '../child-processes.ts';
 import { lookup } from 'node:dns/promises';
-import { createWriteStream } from 'node:fs';
+import { createWriteStream } from '../projects/project-files.ts';
 import { readdir, stat } from 'node:fs/promises';
 import http from 'node:http';
 import https from 'node:https';

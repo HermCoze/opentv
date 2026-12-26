@@ -1,3 +1,4 @@
+import { createMaintenance } from './maintenance.ts';
 import type { ExitMode } from './exitWork.ts';
 import type { app } from 'electron';
 import type { UpdateStatus } from '../../shared/update-status.ts';
@@ -63,6 +64,7 @@ export function createShutdown(
   showInstallError: (reason?: InstallPreparation['status']) => void, tracking?: InstallTracking,
   prepareInstall?: (mode: 'quit' | 'restart', beforeNative?: QuitGuard) => Promise<InstallPreparation>,
   protect?: (mode: ExitMode) => Promise<false | (() => void | Promise<void>)>,
+  maintenance = createMaintenance(),
 ) {
   let quitRequested = false;
   let checking: ReturnType<typeof check> | undefined;
@@ -107,7 +109,22 @@ export function createShutdown(
     }
   }
 
-  async function shutdown(restart?: Updater, version?: string, canQuit?: QuitGuard) {
+  async function duringShutdown<T>(work: () => Promise<T>) {
+    const release = maintenance.reserve();
+    if (!release) return;
+    try {
+      return await work();
+    } finally {
+      if (state === 'running') release();
+    }
+  }
+
+  function shutdown(restart?: Updater, version?: string, canQuit?: QuitGuard) {
+    if (state === 'running' && !checking) return duringShutdown(() => finish(restart, version, canQuit));
+    return Promise.resolve();
+  }
+
+  async function finish(restart?: Updater, version?: string, canQuit?: QuitGuard) {
     if (state !== 'running' || checking) return;
     quitRequested = false;
     const mode = restart ? 'restart' : 'quit';
@@ -214,42 +231,46 @@ export function createShutdown(
     }
   }
 
+  async function install(staged: { target: string; updater: Updater }, claim: () => boolean) {
+    if (state !== 'running' || checking) return false;
+    await tracking?.flush();
+    if (state !== 'running' || checking) return false;
+    const resume = protect && await check('automatic');
+    if (resume === false) return false;
+    let claimed = false;
+    try {
+      claimed = state === 'running' && !checking && claim();
+    } finally {
+      if (!claimed) await resume?.();
+    }
+    if (!claimed) return false;
+    state = 'stopping';
+    const install = { mode: 'startup', target: staged.target } as const;
+    try {
+      await stop();
+    } catch (error) {
+      // No install_started receipt exists yet to replay this failure.
+      try {
+        tracking?.report({ ...install, type: 'install_finished', ...installFailure(error) });
+        await tracking?.flush();
+      } catch {
+        console.warn('startup_update_failure_flush_failed');
+      }
+      state = 'stopped';
+      quit(null);
+      return true;
+    }
+    state = 'stopped';
+    tracking?.report({ ...install, type: 'install_started' }, true);
+    quit(staged, watchHandoff(staged.updater, staged.target, 'startup'));
+    return true;
+  }
+
   return {
     // The startup probe owns a separate, disarmed NSIS client. A failed
     // handoff after stopping the sidecar must reopen the installed version.
     async installOnStartup(staged: { target: string; updater: Updater }, claim: () => boolean) {
-      if (state !== 'running' || checking) return false;
-      await tracking?.flush();
-      if (state !== 'running' || checking) return false;
-      const resume = protect && await check('automatic');
-      if (resume === false) return false;
-      let claimed = false;
-      try {
-        claimed = state === 'running' && !checking && claim();
-      } finally {
-        if (!claimed) await resume?.();
-      }
-      if (!claimed) return false;
-      state = 'stopping';
-      const install = { mode: 'startup', target: staged.target } as const;
-      try {
-        await stop();
-      } catch (error) {
-        // No install_started receipt exists yet to replay this failure.
-        try {
-          tracking?.report({ ...install, type: 'install_finished', ...installFailure(error) });
-          await tracking?.flush();
-        } catch {
-          console.warn('startup_update_failure_flush_failed');
-        }
-        state = 'stopped';
-        quit(null);
-        return true;
-      }
-      state = 'stopped';
-      tracking?.report({ ...install, type: 'install_started' }, true);
-      quit(staged, watchHandoff(staged.updater, staged.target, 'startup'));
-      return true;
+      return await duringShutdown(() => install(staged, claim)) ?? false;
     },
     get checking() { return checking; },
     get stopping() { return !!checking || state === 'stopping'; },

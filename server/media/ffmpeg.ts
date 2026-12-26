@@ -1,15 +1,15 @@
+import { copyFile, mkdir, mkdtemp, rename, rm, writeFile } from '../projects/project-files.ts';
 import { renderCaptions } from './appkit-captions.ts';
 import { incomingTransition, transitionDurationSec } from '../../shared/editor-transition.ts';
 import type { SubtitleStyleKind } from '../../shared/types.ts';
 import { editorAss } from './editor-captions.ts';
 import { runCommand as execFileAsync } from '../child-processes.ts';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { open, readFile, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { findExecutable, pathCandidates, toolPath } from '../executables.ts';
 import { REPO_ROOT } from '../paths.ts';
-
 
 const IMAGE_EXTENSIONS = new Set([
   '.png',

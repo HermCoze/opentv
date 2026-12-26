@@ -1,6 +1,7 @@
-import { spawn } from 'node:child_process';
+import { mkdir, mkdtemp, rename, rm } from '../projects/project-files.ts';
+import { spawnManaged as spawn } from '../child-processes.ts';
 import { createHash } from 'node:crypto';
-import { access, lstat, mkdir, mkdtemp, open, realpath, rename, rm } from 'node:fs/promises';
+import { access, lstat, open, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { isSafeRelativeAssetPath } from '../../shared/asset-urls.ts';
@@ -397,7 +398,7 @@ async function encode(
     '-v', 'error', '-nostdin', '-filter_threads', '1', ...inputs, '-t', String(duration),
     ...encoderArgs, '-threads', '3', '-pix_fmt', 'yuv420p',
     '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', output,
-  ], { timeout: 120_000 });
+  ], { timeout: 120_000, windowsHide: true });
   let diagnostics = '';
   child.stderr.on('data', chunk => { diagnostics = (diagnostics + chunk).slice(-2048); });
   child.stdout.resume();

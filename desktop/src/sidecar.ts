@@ -129,6 +129,7 @@ function resolveDesktopAppBundlePath(
 }
 
 export class DesktopSidecarManager {
+  private readonly projectsRevision?: number;
   private readonly projectsSource: ProjectsLocation['source'];
   private readonly diagnostics?: SidecarDiagnostics;
   private readonly storage?: DesktopStorage;
@@ -173,6 +174,7 @@ export class DesktopSidecarManager {
     appRoot: string;
     packaged?: boolean;
     projectsDir: string;
+    projectsRevision?: number;
     projectsSource?: ProjectsLocation['source'];
     preferredPort?: number;
     appVersion?: string;
@@ -190,6 +192,7 @@ export class DesktopSidecarManager {
     this.appRoot = options.appRoot;
     this.packaged = Boolean(options.packaged);
     this.projectsDir = options.projectsDir;
+    this.projectsRevision = options.projectsRevision;
     this.projectsSource = options.projectsSource ?? 'explicit';
     this.appVersion = options.appVersion?.trim() || undefined;
     this.isPackaged = options.isPackaged ?? true;
@@ -300,6 +303,7 @@ export class DesktopSidecarManager {
       HOST: '127.0.0.1',
       OPENTV_PROJECTS_DIR: this.projectsDir,
       OPENTV_PROJECTS_DIR_SOURCE: this.projectsSource,
+      OPENTV_PROJECTS_REVISION: this.projectsRevision?.toString(),
       OPENTV_API_ENV: API_ENV,
       ...(API_ENV === 'test' && process.env.OPENTV_PRISM_ENV !== 'off' ? { OPENTV_PRISM_ENV: 'dev' } : {}),
       ...(networkEnv.OPENTV_PRISM_PRICING_RESOURCE_ID?.trim()
@@ -441,7 +445,21 @@ export class DesktopSidecarManager {
 
   async quiesce(interrupt: boolean) {
     // The pause handler is installed just before the child announces its URL.
-    return (await import('./sidecarQuiesce.ts')).quiesce(this._origin ? this.child : null, interrupt);
+    const child = this._origin ? this.child : null;
+    const { quiesce, stopPaused } = await import('./sidecarQuiesce.ts');
+    const pause = await quiesce(child, interrupt);
+    return { ...pause, stopForSwitch: async () => {
+      if (interrupt || pause.state !== 'idle' || !child?.connected || child !== this.child || this.stopping) {
+        throw new Error('Sidecar changed');
+      }
+      this.stopping = true;
+      try {
+        return await stopPaused(child);
+      } catch (error) {
+        this.stopping = false;
+        throw error;
+      }
+    } };
   }
 
   async stop(timeoutMs = 3_500) {

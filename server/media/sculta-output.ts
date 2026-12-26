@@ -1,5 +1,6 @@
+import { mkdtemp, rm } from '../projects/project-files.ts';
 import { scultaStorageError } from './sculta-bundled.ts';
-import { lstat, mkdtemp, open, rm } from 'node:fs/promises';
+import { lstat, open } from 'node:fs/promises';
 import path from 'node:path';
 
 const pngSignature = Buffer.from('89504e470d0a1a0a', 'hex');

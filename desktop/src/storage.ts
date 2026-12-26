@@ -131,7 +131,7 @@ async function inspect(paths: Paths, group: StorageGroup, writable: boolean) {
 
 type Storage = ReturnType<typeof initializeStorage>;
 
-export function createInventory({ paths, writable: isWritable }: Storage) {
+export function createInventory({ paths, maintenance, writable: isWritable }: Storage) {
   const inventory = {
     async scan() {
       const writable = isWritable();
@@ -194,7 +194,7 @@ export function createInventory({ paths, writable: isWritable }: Storage) {
   return {
     ...inventory,
     clean(group: StorageGroup, confirm: (bytes: number) => Promise<boolean>) {
-      cleaning ??= inventory.clean(group, confirm).finally(() => { cleaning = undefined; });
+      cleaning ??= maintenance.run(() => inventory.clean(group, confirm)).finally(() => { cleaning = undefined; });
       return cleaning;
     },
   };

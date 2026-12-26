@@ -36,7 +36,7 @@ export async function syncStartupIntegrations(options: {
   }
   if (!signal.aborted && autoDetect()) {
     try {
-      const result = await syncInstalledMcpHosts(hosts);
+      const result = await syncInstalledMcpHosts({ ...hosts, automatic: true });
       failed.push(...result.failedHosts ?? []);
     } catch {
       console.warn('[opentv-mcp] Startup host sync skipped');
@@ -76,7 +76,7 @@ export function managedSessionRecovery(enabled: boolean, signal: AbortSignal, au
     if (!recover) return ready;
     return ready.then(async () => {
       if (signal.aborted || !autoDetect()) return;
-      const result = await syncInstalledMcpHosts(options());
+      const result = await syncInstalledMcpHosts({ ...options(), automatic: true });
       report(result.failedHosts ?? []);
     }).catch(() => console.warn('[opentv-mcp] Could not refresh managed sessions'));
   };

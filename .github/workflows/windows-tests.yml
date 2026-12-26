@@ -123,6 +123,8 @@ jobs:
           --test-reporter=tap "--test-reporter-destination=$env:RUNNER_TEMP/test-results/server.tap"
           tests/unit.test.ts tests/desktop-credentials.test.ts tests/atomic-rename.test.ts tests/concurrent-node-write.test.ts tests/desktop-watchdog.test.ts
           tests/desktop-tools.test.ts tests/http-shutdown.test.ts tests/media-processes.test.ts
+          tests/library-lock.test.ts tests/library-tools.test.ts tests/projects-location.test.ts
+          tests/library-media.test.ts tests/library-write-paths.test.ts
           tests/project-asset-index.test.ts tests/project-import.test.ts tests/project-share-bundle.test.ts
           tests/opend-7133-asset-processes.test.ts tests/opend-7136-media-recovery.test.ts
           tests/media-input-validation.test.ts tests/media-recovery.test.ts tests/ffmpeg-burn-subtitles.test.ts

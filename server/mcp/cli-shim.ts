@@ -90,7 +90,7 @@ export function isEphemeralWindowsPortable(options: {
   return Boolean(env.PORTABLE_EXECUTABLE_DIR?.trim() || env.PORTABLE_EXECUTABLE_FILE?.trim());
 }
 
-const disabledFlag = (home: string) => path.join(home, 'cli-auto-install-disabled');
+export const disabledFlag = (home: string) => path.join(home, 'cli-auto-install-disabled');
 
 export function shouldSyncCliShimOnStartup(options: {
   repoRoot?: string;
@@ -265,6 +265,13 @@ export async function installManagedCliShim(options: CliShimOptions = {}): Promi
     const projects = managedProjects(env, options, options.startup ? existingState : undefined);
     const projectsDir = launcherProjectsDir(projects);
     const binDir = path.join(home, 'bin');
+    if (options.startup) {
+      const installed = await inspectCliInstallation(home);
+      for (const name of platform === 'win32' ? ['opentv', 'opentv.cmd'] : ['opentv']) {
+        const file = path.join(binDir, name);
+        if (!installed?.files.includes(file) && await readBytes(file)) throw new Error('Unrecognized CLI shim');
+      }
+    }
     await mkdir(binDir, { recursive: true });
 
     const nodeRuntime = resolveExternalNodeRuntime({
@@ -391,6 +398,42 @@ export async function installManagedCliShim(options: CliShimOptions = {}): Promi
   });
 }
 
+export async function inspectCliInstallation(home: string) {
+  const stateFile = path.join(home, 'cli-state.json');
+  const bytes = await readBytes(stateFile);
+  if (!bytes) return;
+  const state = JSON.parse(bytes.toString('utf8'));
+  const binDir = path.join(home, 'bin');
+  const posix = path.join(binDir, 'opentv');
+  const cmd = path.join(binDir, 'opentv.cmd');
+  if (state?.managedBy !== OPENTV_INSTALLER_OWNER || state.binDir !== binDir ||
+      (state.shimPath !== posix && state.shimPath !== cmd)) {
+    throw new Error('Unrecognized CLI installation');
+  }
+  if (existsSync(binDir) && !(await lstat(binDir)).isDirectory()) throw new Error('Unexpected CLI directory');
+  const { repoRoot, nodeCommand, appVersion } = state;
+  const projectsDir = launcherProjectsDir(state);
+  const scripts: { file: string; before: Buffer; after: string }[] = [];
+  const files = [posix];
+  if (state.shimPath === cmd) files.push(cmd);
+  for (const file of files) {
+    const current = await readBytes(file);
+    if (!current) continue;
+    // Legacy state records neither the installer format nor the Electron fallback.
+    const build = file === cmd ? buildManagedCliWindowsCmdShim : buildManagedCliPosixShim;
+    const matches = [true, false].some(packaged =>
+      [undefined, { ELECTRON_RUN_AS_NODE: '1' }].some(nodeEnv => {
+        const expected = build({ repoRoot, projectsDir, nodeCommand, appVersion, nodeEnv, packaged });
+        const matches = current.equals(Buffer.from(expected)) || (file === posix && BRAND.legacy.displayNames.some(name =>
+          current.equals(Buffer.from(expected.replace('# Managed by ' + BRAND.displayName + ' —', '# Managed by ' + name + ' —')))));
+        if (matches) scripts.push({ file, before: current, after: build({ repoRoot, nodeCommand, appVersion, nodeEnv, packaged }) });
+        return matches;
+      }));
+    if (!matches) throw new Error('CLI shim has been modified');
+  }
+  return { state, posix, files, stateFile, bytes, scripts };
+}
+
 // Only delete regular files at the fixed install paths. Additional recorded
 // PATH entries have to be symlinks with the exact installer-generated target.
 export async function uninstallManagedCliShim(env: NodeJS.ProcessEnv, desktop = desktopEnvironment) {
@@ -403,34 +446,9 @@ export async function uninstallManagedCliShim(env: NodeJS.ProcessEnv, desktop = 
     // Do not let the next startup undo cleanup or overwrite an edited shim.
     // An explicit install-shim command re-enables automatic refresh.
     await writeTextAtomic(disabledFlag(home), '1\n');
-    const bytes = await readBytes(stateFile);
-    if (!bytes) return;
-    const state = JSON.parse(bytes.toString('utf8'));
-    const binDir = path.join(home, 'bin');
-    const posix = path.join(binDir, 'opentv');
-    const cmd = path.join(binDir, 'opentv.cmd');
-    if (state?.managedBy !== OPENTV_INSTALLER_OWNER || state.binDir !== binDir ||
-        (state.shimPath !== posix && state.shimPath !== cmd)) {
-      throw new Error('Unrecognized CLI installation');
-    }
-    if (existsSync(binDir) && !(await lstat(binDir)).isDirectory()) throw new Error('Unexpected CLI directory');
-    const { repoRoot, nodeCommand, appVersion } = state;
-    const projectsDir = launcherProjectsDir(state);
-    const files = [posix];
-    if (state.shimPath === cmd) files.push(cmd);
-    for (const file of files) {
-      const current = await readBytes(file);
-      if (!current) continue;
-      // Legacy state records neither the installer format nor the Electron fallback.
-      const build = file === cmd ? buildManagedCliWindowsCmdShim : buildManagedCliPosixShim;
-      const matches = [true, false].some(packaged =>
-        [undefined, { ELECTRON_RUN_AS_NODE: '1' }].some(nodeEnv => {
-          const expected = build({ repoRoot, projectsDir, nodeCommand, appVersion, nodeEnv, packaged });
-          return current.equals(Buffer.from(expected)) || (file === posix && BRAND.legacy.displayNames.some(name =>
-            current.equals(Buffer.from(expected.replace('# Managed by ' + BRAND.displayName + ' —', '# Managed by ' + name + ' —')))));
-        }));
-      if (!matches) throw new Error('CLI shim has been modified');
-    }
+    const installed = await inspectCliInstallation(home);
+    if (!installed) return;
+    const { state, posix, files } = installed;
     for (const { file, identity } of managedLinks(state)) {
       try {
         if (await linkIdentity(file) === identity && await readlink(file) === posix) await unlink(file);

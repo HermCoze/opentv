@@ -1,5 +1,7 @@
+import { assertActiveLibrary, inLibrary } from '../projects/library-scope.ts';
+import { mkdir, rm } from '../projects/project-files.ts';
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, rm } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { isSafeRelativeAssetPath } from '../../shared/asset-urls.ts';
 import type { ProjectStore } from '../projects/store.ts';
@@ -9,6 +11,8 @@ import { deleteCachedFrames, hash, maintainThumbnails, prefix } from './thumbnai
 import { ThumbnailQueue } from './thumbnail-queue.ts';
 
 const queue = new ThumbnailQueue();
+// Keep the process-wide concurrency limit, but share results only within a store.
+const owners = new WeakMap<ProjectStore, string>();
 const failures = new Map<string, number>();
 
 async function revision(source: string) {
@@ -33,15 +37,17 @@ export async function removeAssetThumbnails(root: string, relativePath: string) 
   }
 }
 
-async function cachedFrame(file: string, source: string, relative: string, version: string, size: number, signal: AbortSignal) {
+async function cachedFrame(store: ProjectStore, file: string, source: string, relative: string, version: string, size: number, signal: AbortSignal) {
   const info = await lstat(file).catch(() => null);
   if (info?.isFile() && info.size > 0 && info.size < 4 * 1024 * 1024) return readFile(file);
   if (info && !info.isFile()) throw new Error('Invalid cache entry');
-  const key = source + ':' + version;
+  const owner = owners.get(store) ?? randomUUID();
+  owners.set(store, owner);
+  const key = owner + ':' + source + ':' + version;
   const failed = () => (failures.get(key) ?? 0) > Date.now();
   if (failed() || !(await ffmpegMedia.resolveMediaBinaries()).ffmpeg) throw new Error('Thumbnail unavailable');
 
-  return queue.run(file, signal, async shared => {
+  return queue.run(owner + file, signal, async shared => {
     if (failed() || await revision(source) !== version) throw new Error('Thumbnail unavailable');
     const dir = path.dirname(file);
     const temporary = path.join(dir, '.thumb-.tmp-' + randomUUID() + path.extname(file));
@@ -49,6 +55,7 @@ async function cachedFrame(file: string, source: string, relative: string, versi
       const ok = await ffmpegMedia.extractVideoPosterFrame(source, temporary, shared, size);
       shared.throwIfAborted();
       if (!ok) {
+        assertActiveLibrary();
         if (failures.size >= 512) failures.delete(failures.keys().next().value!);
         failures.set(key, Date.now() + 60_000);
         throw new Error('Thumbnail unavailable');
@@ -59,7 +66,7 @@ async function cachedFrame(file: string, source: string, relative: string, versi
         publish: async () => {
           shared.throwIfAborted();
           if (await revision(source) !== version) throw new Error('Source changed');
-          await renameWithRetry(temporary, file);
+          await renameWithRetry(temporary, file, { assertLocked: assertActiveLibrary });
           // Deletion or replacement can race with Windows sharing retries.
           if (await revision(source).catch(() => null) !== version) {
             await rm(file, { force: true });
@@ -74,7 +81,11 @@ async function cachedFrame(file: string, source: string, relative: string, versi
   });
 }
 
-export async function assetThumbnail(store: ProjectStore, id: string, request: Request) {
+export function assetThumbnail(store: ProjectStore, id: string, request: Request) {
+  return inLibrary(store.library, () => thumbnail(store, id, request));
+}
+
+async function thumbnail(store: ProjectStore, id: string, request: Request) {
   const params = new URL(request.url).searchParams;
   const relative = params.get('path') ?? '';
   const size = params.get('w') ?? '480';
@@ -96,7 +107,7 @@ export async function assetThumbnail(store: ProjectStore, id: string, request: R
     // URLs are path-based and may be reused after an external edit or restore.
     const headers = { 'Cache-Control': 'private, no-cache', ETag: '"' + name + '"' };
     if (request.headers.get('if-none-match') === headers.ETag) return new Response(null, { status: 304, headers });
-    const result = await cachedFrame(path.join(dir, name), source, relative, version, Number(size), request.signal);
+    const result = await cachedFrame(store, path.join(dir, name), source, relative, version, Number(size), request.signal);
     return new Response(new Uint8Array(result), {
       headers: { ...headers, 'Content-Type': jpeg ? 'image/jpeg' : 'image/png' },
     });

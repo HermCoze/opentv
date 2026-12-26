@@ -1,6 +1,7 @@
+import { mkdir, rm, writeFile } from '../projects/project-files.ts';
 import { GenerationTrace } from '../generation-tracking.ts';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, realpath, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { RemakeCapabilities, RemakeCastMember, RemakeLibraryItem, RemakeSample } from '../../shared/remake-types.ts';

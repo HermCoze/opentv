@@ -1,7 +1,8 @@
+import { inLibrary, mkdir, unlink } from '../projects/project-files.ts';
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, readdir, stat, unlink } from 'node:fs/promises';
+import { lstat, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
-import lockfile from 'proper-lockfile';
+import { withFileLock } from '../projects/project-file-lock.ts';
 import * as z from 'zod';
 import { buildAssetUrl, isSafeRelativeAssetPath, localAssetLocation } from '../../shared/asset-urls.ts';
 import { workflowTemplateToInteractiveMeta } from '../../shared/interactive-cms.ts';
@@ -416,20 +417,11 @@ export class InteractiveStoryService {
     this.queues.set(queueKey, current);
     await prior;
     try {
-      const file = await this.file(projectId, storyId, true);
-      let compromised = false;
-      const release = await lockfile.lock(file, {
-        realpath: false,
-        retries: { retries: 8, minTimeout: 25, maxTimeout: 300, randomize: true },
-        onCompromised: () => { compromised = true; },
+      const writer = this.store.library;
+      const file = await inLibrary(writer, () => this.file(projectId, storyId, true));
+      return await withFileLock(writer, file, () => run(file), {
+        retries: 8, minTimeout: 25, maxTimeout: 300, stale: 10_000,
       });
-      try {
-        return await run(file);
-      } finally {
-        if (!compromised) {
-          await release().catch(() => undefined);
-        }
-      }
     } finally {
       releaseQueue();
       if (this.queues.get(queueKey) === current) this.queues.delete(queueKey);

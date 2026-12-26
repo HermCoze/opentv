@@ -1,3 +1,4 @@
+import { rm, readFile, stat } from './projects/project-files.ts';
 import { projectListResponse } from './projects/listing.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { BRAND } from '../shared/brand.ts';
@@ -31,7 +32,6 @@ import { createServer as createHttpServer, type Server } from 'node:http';
 import { httpShutdown } from './http-shutdown.ts';
 import { randomUUID } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
-import { readFile, rm, stat } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -102,7 +102,7 @@ import {
   syncInstalledMcpHosts,
   uninstallMcpHost,
 } from './mcp/hosts.ts';
-import { startupMaintenance } from './desktop-startup.ts';
+import { serverLibrary, startupMaintenance } from './desktop-startup.ts';
 import {
   clearRuntimeStateIfOwned,
   DEFAULT_OPENTV_PORT,
@@ -387,11 +387,7 @@ export async function createServer(
   const failure = (scope: 'job' | 'mcp' | 'template_sync' | 'pricing_sync') =>
     (error: unknown) => diagnosticsRecorder.record({ scope, errorCategory: classifyDiagnosticError(error).category });
   const executor = new WorkflowExecutor(
-    store,
-    createWorkflowProviderAdapter(providers),
-    options.jobLimits,
-    tracker,
-    failure('job'),
+    store, createWorkflowProviderAdapter(providers), options.jobLimits, tracker, failure('job'),
   );
 
   const jobs = new HttpJobs(executor, options.jobLimits);
@@ -439,6 +435,8 @@ export async function createServer(
   if (mcpToken) app.use('/mcp', mcpSession(mcpToken));
   // Also covers /api/opentv and the independently mounted billing and remake routes.
   app.use(standaloneApiPrefix + '/*', guardApiRequests(!!options.canAccessProject, options.trustedOrigins));
+  const library = serverLibrary(store);
+  app.use('*', library.guard);
   const { markPending, proxyPending } = deferDesktopNetwork(app, options.initialProxy, () => http.signal);
   const api = new Hono();
 
@@ -480,7 +478,7 @@ export async function createServer(
   const maintenance = startupMaintenance(store, options.enableWatcher === false ? undefined : watcher,
     options.jobLimits?.tempRoot, () => agentModels.recover());
   // Embedded users of createServer can call app.request without ever listening.
-  if (!desktopApp) await maintenance.start();
+  if (!desktopApp) await (store.hosted ? maintenance.start() : store.library.run(maintenance.start));
   api.use('/agent-models/*', async (_, next) => { await maintenance.recoverOnce(); await next(); });
   api.route('/agent-models', agentRoutes(agentModels));
 
@@ -3608,12 +3606,14 @@ export async function createServer(
   const listen = async (portOverride?: number, hostOverride?: string) => {
     if (closeTask) await closeTask;
     closeTask = undefined;
+    library.open();
     http.reset();
     const bound = boot?.begin('listen');
     const targetPort = portOverride ?? configuredPort;
     const targetHost = hostOverride ?? host;
     await new Promise<void>((resolve, reject) => {
       const onError = (err: Error) => {
+        library.close();
         server.off('listening', onListening);
         reject(err);
       };
@@ -3697,7 +3697,7 @@ export async function createServer(
     await tracker.shutdown(Math.max(1, Math.ceil(deadline - performance.now())));
     for (const result of results) if (result.status === 'rejected') throw result.reason;
   };
-  const close = () => closeTask ??= drain();
+  const close = () => closeTask ??= drain().then(library.close);
 
   return {
     app, server, apiToken,

@@ -1,5 +1,5 @@
 import { BRAND } from '../shared/brand.ts';
-import { copyFile, lstat, mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, mkdtemp, readFile, realpath, rm } from '../server/projects/project-files.ts';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,14 +29,15 @@ import {
   readJsonInput,
   type ParsedArgv,
 } from './args.ts';
-import { CliClient } from './client.ts';
-import { clearProjectBinding, readProjectBinding, resolveProjectCanvas, writeProjectBinding } from './context.ts';
+import { CliClient, ignoreNonLibraryError } from './client.ts';
+import { type BindingTarget, clearProjectBinding, readProjectBinding, resolveProjectCanvas, writeProjectBinding } from './context.ts';
 import { loginCommand } from './login.ts';
 import { openStudioCanvas, type OpenStudioView } from './open.ts';
 import { checkClientUpdate } from './update-check.ts';
 
 export interface CommandRuntime {
   cwd: string;
+  binding?: BindingTarget;
   env: NodeJS.ProcessEnv;
   client: CliClient;
   stdinReader?: () => Promise<string>;
@@ -515,7 +516,7 @@ async function handleQuickGenerate(
   if (runRes.canvasId) canvasId = runRes.canvasId;
 
   const primaryAsset = extractPrimaryAsset(runRes.node);
-  const rootDir = await rt.client.resolveProjectRootDir(projectId).catch(() => undefined);
+  const rootDir = await rt.client.resolveProjectRootDir(projectId).catch(ignoreNonLibraryError);
   const absolutePath =
     rootDir && primaryAsset?.relativePath
       ? path.resolve(rootDir, primaryAsset.relativePath)
@@ -604,7 +605,7 @@ export async function dispatchCommand(
       const refresh = getBoolFlag(parsed, 'refresh', false);
       const [accountStatus, accountDetails, binding, clientUpdate] = await Promise.all([
         rt.client.callTool('opentv_account_status', {}),
-        rt.client.getAccountDetails(refresh).catch(() => null),
+        rt.client.getAccountDetails(refresh).catch(ignoreNonLibraryError),
         readProjectBinding(rt.cwd),
         checkUpdate
           ? checkClientUpdate({
@@ -615,7 +616,7 @@ export async function dispatchCommand(
           : Promise.resolve(null),
       ]);
       const signedIn = Boolean(accountStatus.signedIn);
-      const balanceUsd = signedIn ? await rt.client.getAccountBalanceUsd().catch(() => null) : null;
+      const balanceUsd = signedIn ? await rt.client.getAccountBalanceUsd().catch(ignoreNonLibraryError) : null;
       return {
         transport: rt.client.mode,
         ...(clientUpdate ? { client: clientUpdate } : {}),
@@ -754,7 +755,7 @@ export async function dispatchCommand(
         });
         let binding: Record<string, unknown> | undefined;
         if (getBoolFlag(parsed, 'use', false) && created.project?.id) {
-          const saved = await writeProjectBinding(rt.cwd, {
+          const saved = await writeProjectBinding(rt.binding, {
             projectId: created.project.id,
             canvasId: created.canvas?.id || created.project.activeCanvasId,
             projectName: created.project.name,
@@ -788,7 +789,7 @@ export async function dispatchCommand(
         if (!projectId) {
           throw new CliError('PROJECT_NOT_FOUND', `Could not open project "${target}".`);
         }
-        const saved = await writeProjectBinding(rt.cwd, {
+        const saved = await writeProjectBinding(rt.binding, {
           projectId,
           canvasId: canvasId || opened.canvas?.id || opened.project?.activeCanvasId,
           projectName: opened.project?.name,
@@ -800,7 +801,7 @@ export async function dispatchCommand(
         };
       }
       if (sub === 'unuse') {
-        return await clearProjectBinding(rt.cwd);
+        return await clearProjectBinding(rt.binding);
       }
       if (sub === 'export') {
         const explicitProject = rest[0]?.trim();
@@ -832,7 +833,7 @@ export async function dispatchCommand(
         const imported = await rt.client.importProjectArchive(resolvedZip, name);
         let binding: Record<string, unknown> | undefined;
         if (getBoolFlag(parsed, 'use', false)) {
-          const saved = await writeProjectBinding(rt.cwd, {
+          const saved = await writeProjectBinding(rt.binding, {
             projectId: imported.project.id,
             canvasId: imported.canvas.id,
             projectName: imported.project.name,
@@ -867,7 +868,7 @@ export async function dispatchCommand(
         });
         if (getBoolFlag(parsed, 'use', false) && created.canvas?.id && ctx.projectId) {
           const existing = await readProjectBinding(rt.cwd);
-          await writeProjectBinding(rt.cwd, {
+          await writeProjectBinding(rt.binding, {
             projectId: ctx.projectId,
             canvasId: created.canvas.id,
             projectName: existing?.binding.projectName,
@@ -1475,7 +1476,6 @@ export async function dispatchCommand(
         ...(subtitlesSrt ? { subtitlesSrt } : {}),
       });
     }
-
     // ==================== TEMPLATES & REF ANALYZE ====================
     case 'template': {
       if (sub === 'list') {
@@ -1503,7 +1503,7 @@ export async function dispatchCommand(
         });
         let binding: Record<string, unknown> | undefined;
         if (getBoolFlag(parsed, 'use', false) && res.project?.id) {
-          const saved = await writeProjectBinding(rt.cwd, {
+          const saved = await writeProjectBinding(rt.binding, {
             projectId: res.project.id,
             canvasId: res.canvas?.id || res.project.activeCanvasId,
             projectName: res.project.name,

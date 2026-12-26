@@ -1,6 +1,6 @@
+import { link, rm, writeFile } from '../projects/project-files.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { link, rm, writeFile } from 'node:fs/promises';
 import { isTemplateMedia, mediaHealthKey } from '../../shared/media-refs.ts';
 import { collectConsumedNodeMediaRefs, formatMediaInputDiagnostics, NodeValidationError } from '../../shared/node-validation.ts';
 import { templateMediaErrors } from '../../shared/template-media-errors.ts';

@@ -1,7 +1,8 @@
+import { mkdir, writeFile } from '../projects/project-files.ts';
 import { BRAND } from '../../shared/brand.ts';
 import { projectArchiveExtension } from '../../shared/asset-drop.ts';
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { lstat, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { AspectRatio, CanvasNode } from '../../shared/types.ts';
 import { previewToolResult } from './turn-progress.ts';

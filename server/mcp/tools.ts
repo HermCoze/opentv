@@ -1,3 +1,5 @@
+import { inLibrary, mkdir, rm, writeFile } from '../projects/project-files.ts';
+import { LibraryError, type LibraryWriter } from '../projects/library-lock.ts';
 import { diagnosticMessage, mutationMessage, publicSnapshot, rejectedInputImage, toolFailure } from './tool-failure.ts';
 import type { McpRetryAction } from '../tracking-inputs.ts';
 import { isOpenDesignVideoTake } from '../../shared/video-take.ts';
@@ -6,7 +8,7 @@ import { GenerationTrace } from '../generation-tracking.ts';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { lstat, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, readFile, realpath, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { parseWorkflowScope } from '../../shared/workflow-scope.ts';
@@ -166,6 +168,7 @@ export interface McpDeps {
     writeArchive(filename: string, buffer: Buffer): Promise<string>;
   };
   signal?: AbortSignal;
+  library?: LibraryWriter;
   projectStore: ProjectStore;
   providers: ProviderService;
   executor: WorkflowExecutor;
@@ -205,11 +208,12 @@ function hasProjectRestrictions(deps: McpDeps) {
   return Boolean(deps.canAccessProject || deps.projectScope || deps.turn);
 }
 
-function withProjectAccess<T>(deps: McpDeps, run: () => T): T {
-  if (!hasProjectRestrictions(deps)) return run();
-  const scoped = () => deps.projectStore.withProjectAccess(projectAccess(deps), run);
-  // Direct MCP integrations may only supply project permissions. Never fall
-  // back to the standalone library if there is no enclosing host identity.
+function withProjectAccess<T>(deps: McpDeps, run: () => Promise<T>): Promise<T> {
+  if (deps.library) return deps.library.run(() => withProjectAccess({ ...deps, library: undefined }, run));
+  const bound = () => inLibrary(deps.projectStore.library, run);
+  if (!hasProjectRestrictions(deps)) return bound();
+  const scoped = () => deps.projectStore.withProjectAccess(projectAccess(deps), bound);
+  // Project permissions alone must not grant access to the standalone user's data.
   if (deps.canAccessProject && deps.projectStore.userDataRoot === deps.projectStore.projectsRoot) {
     return deps.projectStore.withUserDataScope(undefined, scoped);
   }
@@ -232,21 +236,11 @@ export function createDefaultMcpDeps(options: {
 } = {}): McpDeps {
   const providers = options.configPath ? new ProviderService(options.configPath) : getProviderService();
   const projectStore = new ProjectStore(options.projectsRoot, { settingsLocale: async () => (await providers.getUserSettings()).locale }, options.env);
-  const executor = new WorkflowExecutor(
-    projectStore,
-    createWorkflowProviderAdapter(providers),
-    {},
-    options.tracker,
-  );
+  const executor = new WorkflowExecutor(projectStore, createWorkflowProviderAdapter(providers), {}, options.tracker);
   const templateStore = new TemplateStore(options.templatesPath);
   const skillStore = options.skillStore ?? getSkillStore();
   return {
-    projectStore,
-    providers,
-    executor,
-    templateStore,
-    skillStore,
-    state: {},
+    library: projectStore.library, projectStore, providers, executor, templateStore, skillStore, state: {},
     ...(options.tracker ? { tracker: options.tracker } : {}),
     ...(options.transport ? { transport: options.transport } : {}),
     ...(options.transport === 'stdio' ? { trackingContext: { surface: 'external_mcp' } } : {}),
@@ -1020,6 +1014,12 @@ async function buildTrackedScultaAsset(deps: McpDeps, projectId: string, options
     trace.finish({ ...model, outcome: deps.signal?.aborted ? 'cancelled' : 'failure', error });
     throw error;
   }
+}
+
+const templateCategory = z.enum(WORKFLOW_TEMPLATE_CATEGORIES).optional();
+export async function listWorkflowTemplates(category: unknown, store = new TemplateStore()) {
+  const templates = await store.listTemplates(templateCategory.parse(category));
+  return { templates, totalCount: templates.length };
 }
 
 export const OPENTV_MCP_TOOLS: McpToolDefinition[] = [
@@ -2900,16 +2900,9 @@ export const OPENTV_MCP_TOOLS: McpToolDefinition[] = [
     description: `List built-in and custom saved WorkflowTemplates (${WORKFLOW_TEMPLATE_CATEGORIES.join(', ')}).`,
     readOnlyHint: true,
     inputShape: {
-      category: z.enum(WORKFLOW_TEMPLATE_CATEGORIES).optional(),
+      category: templateCategory,
     },
-    handler: async (args, deps) => {
-      const tplStore = deps.templateStore ?? new TemplateStore();
-      const templates = await tplStore.listTemplates(args.category);
-      return {
-        templates,
-        totalCount: templates.length,
-      };
-    },
+    handler: (args, deps) => listWorkflowTemplates(args.category, deps.templateStore),
   },
   {
     name: 'opentv_instantiate_template',
@@ -3651,7 +3644,13 @@ export async function callOpenTvMcpTool(
   rawArgs: unknown,
   deps: McpDeps,
 ): Promise<McpToolResultPayload> {
-  return withProjectAccess(deps, () => invokeMcpTool(name, rawArgs, deps));
+  const invoke = () => withProjectAccess(deps, () => invokeMcpTool(name, rawArgs, deps));
+  try {
+    return await invoke();
+  } catch (error) {
+    if (!(error instanceof LibraryError)) throw error;
+    return toolFailure(error, error.message, { code: error.code });
+  }
 }
 
 async function invokeMcpTool(name: string, rawArgs: unknown, deps: McpDeps): Promise<McpToolResultPayload> {

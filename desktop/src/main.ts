@@ -163,7 +163,7 @@ const sidecar: DesktopSidecarManager = new DesktopSidecarManager({
     updates?.applyRuntimeConfig(config);
   },
   proxyOptions: { ready: app.whenReady() }, resolveProxy: url => session.defaultSession.resolveProxy(url),
-  appRoot, projectsDir, projectsSource: location.source,
+  appRoot, projectsDir, projectsSource: location.source, projectsRevision: location.revision,
   packaged: app.isPackaged, appVersion: app.getVersion(), isPackaged: app.isPackaged,
   onFocusStudio: (payload) => {
     const { projectId, canvasId, view } = payload;
@@ -314,7 +314,7 @@ shutdown = createShutdown(
   },
   mode => startupFailed ? Promise.resolve(() => {}) :
     protectExit(sidecar, relaunchAfterStop ? 'relaunch' : mode, mainWindow, dialog, strings(), updates?.mandatory),
-);
+  storage.maintenance);
 
 // open() joins this supervised launch and handles any failure with the window.
 void recovery.start().then(started => {

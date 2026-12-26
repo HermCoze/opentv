@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { writeFile } from '../projects/project-files.ts';
 import path from 'node:path';
 import * as z from 'zod';
 import { exportInteractiveStory } from '../interactive/exporter.ts';

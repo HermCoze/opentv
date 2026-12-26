@@ -1,5 +1,6 @@
+import { mkdirSync, rmSync } from '../projects/project-files.ts';
 import { MediaNodeBusyError } from '../providers/errors.ts';
-import { mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { digest, lockGuard, Reservations } from './media-guard.ts';
 import type { CanvasDocument, CanvasNode, ProjectMetadata } from '../../shared/types.ts';

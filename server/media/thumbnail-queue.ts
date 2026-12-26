@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 type Job = {
   controller: AbortController;
   result: Promise<Buffer>;
@@ -38,14 +40,15 @@ export class ThumbnailQueue {
     const controller = new AbortController();
     const job: Job = {
       controller, result: promise, waiters: 0,
-      start: () => {
+      // drain() runs in the finishing job's context, which can belong to a different server.
+      start: AsyncLocalStorage.bind(() => {
         this.running++;
         void encode(controller.signal).then(resolve, reject).finally(() => {
           if (this.pending.get(key) === job) this.pending.delete(key);
           this.running--;
           this.drain();
         });
-      },
+      }),
     };
     this.pending.set(key, job);
     this.waiting.add(job.start);

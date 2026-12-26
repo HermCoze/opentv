@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { renameSync } from 'node:fs';
+import files, { chmod, mkdir, mkdtemp, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+import { identifyLibrary, withLibraryMaintenance } from '../server/projects/library-lock.ts';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -27,11 +30,67 @@ async function fixture(t: TestContext, canAccessProject?: (request: Request, id:
 
 test('unreadable project root fails the request without exposing its path', async t => {
   const { list, projectsDir } = await fixture(t);
-  await rm(projectsDir, { recursive: true, force: true });
+  // Keep the root identity intact: replacing it with a file is a distinct library error.
+  const read = files.readdir;
+  const mock = t.mock.method(files, 'readdir', async (...args: Parameters<typeof read>) => {
+    if (args[0] === projectsDir) throw Object.assign(new Error(projectsDir), { code: 'EACCES' });
+    return read(...args);
+  });
+  syncBuiltinESMExports();
+  try {
+    const response = await list();
+    assert.equal(response.status, 500);
+    assert.deepEqual(await response.json(), { error: 'Could not load projects' });
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal((await list()).status, 200);
+});
+
+test('library failures take precedence over per-entry diagnostics and allow retry after recovery', async t => {
+  const { list, projectsDir, metadata } = await fixture(t);
+  await metadata('broken', '{');
+  const checkIssue = async () => {
+    const response = await list();
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).issues, [{ entry: 'broken', code: 'corrupt_metadata' }]);
+  };
+  const checkFailure = async (code: string) => {
+    const response = await list();
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get('Retry-After'), '1');
+    const body = await response.json();
+    assert.equal(body.code, code);
+    assert.ok(!('projects' in body || 'issues' in body || JSON.stringify(body).includes('opentv-list-')));
+  };
+  await checkIssue();
+  await withLibraryMaintenance([identifyLibrary(projectsDir)], {}, () => checkFailure('library_busy'));
+  const original = projectsDir + '.original';
+  await rename(projectsDir, original);
+  await checkFailure('library_missing');
+  await assert.rejects(stat(projectsDir), { code: 'ENOENT' });
   await writeFile(projectsDir, 'not a directory');
+  await checkFailure('library_replaced');
+  await rm(projectsDir);
+  await mkdir(projectsDir);
+  await checkFailure('library_replaced');
+  assert.deepEqual(await readdir(projectsDir), []);
+  await rm(projectsDir, { recursive: true });
+  await rename(original, projectsDir);
+  await checkIssue();
+});
+
+test('a scoped listing cannot turn a disconnected library into a generic read error', async t => {
+  const { list, projectsDir, metadata } = await fixture(t, () => true);
+  await metadata('hidden', '{');
+  await rename(projectsDir, projectsDir + '.original');
   const response = await list();
-  assert.equal(response.status, 500);
-  assert.deepEqual(await response.json(), { error: 'Could not load projects' });
+  assert.equal(response.status, 503);
+  const body = await response.json();
+  assert.equal(body.code, 'library_missing');
+  assert.doesNotMatch(JSON.stringify(body), /hidden|opentv-list-/);
+  await assert.rejects(stat(projectsDir), { code: 'ENOENT' });
 });
 
 test('managed projects report damaged metadata and schema warnings but ignore unrelated directories', async t => {
@@ -156,4 +215,14 @@ test('legacy list responses cannot pass malformed cards to the renderer', () => 
   const healthy = { id: 'ok', name: 'Healthy', updatedAt: '2026-01-01' };
   const data = JSON.parse(JSON.stringify([healthy, { ...healthy, aspectRatio: { bad: true } }]));
   assert.deepEqual(normalizeProjectList(data), { projects: [healthy], issues: [{ code: 'invalid_schema' }] });
+});
+
+test('listing rechecks the root after reporting an unreadable entry', async t => {
+  const { projectsDir, store, metadata } = await fixture(t);
+  await metadata('broken', '{');
+  await assert.rejects(store.listProjects(undefined, issue => {
+    assert.equal(issue.code, 'corrupt_metadata');
+    renameSync(projectsDir, projectsDir + '.offline');
+  }), { code: 'library_missing' });
+  await assert.rejects(stat(projectsDir), { code: 'ENOENT' });
 });
