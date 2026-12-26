@@ -18,7 +18,7 @@ export function standardGptImage(id: string) {
   return customGptSize(id) || /^gpt-image-1(?:-mini|\.5)?$/i.test(id);
 }
 
-const tiers = ['1K', '2K', '4K'];
+const gptProfile = { ratios: fixedImageRatios, tiers: ['1K', '2K', '4K'], defaultTier: '1K' };
 
 const sizes: Record<string, Record<string, string>> = {
   '1K': { '1:1': '1024x1024', '16:9': '1280x720', '9:16': '720x1280', '4:3': '1152x864', '3:4': '864x1152' },
@@ -48,9 +48,10 @@ export function fixedImageSize(ratio: string, resolution: string, gpt: boolean) 
 
 // Profiles only narrow a known sender's choices. A declaration cannot add a
 // new size or grant permission to edit. Keep generation and edit lists separate.
-export function gptSizeCapabilities(caps?: ModelCapabilities, row?: CompatibleModelDeclaration): ModelCapabilities {
-  const aspectRatios = ['auto', ...fixedImageRatios];
-  const combinations = fixedImageRatios.flatMap(aspectRatio => tiers.map(resolution => ({ aspectRatio, resolution })));
+export function relaySizeCapabilities(caps?: ModelCapabilities, row?: CompatibleModelDeclaration, profile = gptProfile): ModelCapabilities {
+  const { ratios, tiers, defaultTier } = profile;
+  const aspectRatios = ['auto', ...ratios];
+  const combinations = ratios.flatMap(aspectRatio => tiers.map(resolution => ({ aspectRatio, resolution })));
   function allowed(key: 'imageProfiles' | 'imageEditProfiles') {
     const restrictions = [caps?.[key], row?.[key]];
     const matches = combinations.filter(p => (!caps?.aspectRatios?.length || caps.aspectRatios.includes(p.aspectRatio)) &&
@@ -63,25 +64,30 @@ export function gptSizeCapabilities(caps?: ModelCapabilities, row?: CompatibleMo
   const imageEditProfiles = allowed('imageEditProfiles');
   return {
     strictImageSize: true, omitSizeOnAuto: true, aspectRatios, resolutions: [...tiers],
-    defaultResolution: tiers[0], imageProfiles, imageEditProfiles,
+    defaultResolution: defaultTier, imageProfiles, imageEditProfiles,
   };
 }
 
-function gptImageTiers(caps: ModelCapabilities | undefined, editing: boolean, ratio: string) {
+function imageTiers(caps: ModelCapabilities | undefined, editing: boolean, ratio: string, profile: typeof gptProfile) {
+  const { tiers } = profile;
   const profiles = editing ? caps?.imageEditProfiles : caps?.imageProfiles;
   const preferred = editing ? caps?.defaultImageEditProfile : caps?.defaultImageProfile;
   const allowed = profiles ? tiers.filter(tier => profiles.some(p =>
     p.aspectRatio === ratio && p.resolution.trim().toUpperCase() === tier)) : tiers;
   const tier = preferred?.aspectRatio === ratio ? preferred.resolution?.trim().toUpperCase() : undefined;
-  return { allowed, defaultTier: tier && allowed.includes(tier) ? tier : allowed[0] };
+  const fallback = allowed.includes(profile.defaultTier) ? profile.defaultTier : allowed[0];
+  return { allowed, defaultTier: tier && allowed.includes(tier) ? tier : fallback };
 }
 
-export function gptImageSize(model: string, caps: ModelCapabilities | undefined, editing: boolean,
-  ratio: string, requested?: string): { size?: string; error?: string } {
+export function profileImageSize(model: string, caps: ModelCapabilities | undefined, editing: boolean,
+  ratio: string, requested?: string, profile = gptProfile): { size?: string; error?: string } {
   if (ratio === 'auto') return {};
-  const { allowed, defaultTier } = gptImageTiers(caps, editing, ratio);
-  const resolution = requested?.trim().toUpperCase() || defaultTier || '1K';
-  const size = fixedImageSize(ratio, resolution, true);
+  const { allowed, defaultTier } = imageTiers(caps, editing, ratio, profile);
+  const resolution = requested?.trim().toUpperCase() || defaultTier || profile.defaultTier;
+  const size = profile.ratios.some(value => value === ratio) && fixedImageSize(ratio, resolution, customGptSize(model));
+  // Saved relay nodes may predate these local presets. Only explicit catalog
+  // restrictions (and the existing GPT Image 2 contract) reject a request.
+  if (profile !== gptProfile && (!size || !profile.tiers.includes(resolution))) return {};
   if (!size || !allowed.includes(resolution)) {
     return { error: `${model} does not support ${ratio} ${resolution} for ${editing ? 'edits' : 'generation'}.` };
   }

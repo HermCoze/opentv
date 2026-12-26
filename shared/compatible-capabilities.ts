@@ -1,10 +1,10 @@
 import { isSyncHost } from './sync-lipsync.ts';
 import { videoUpscaleCapabilities, videoUpscaleProtocol } from './video-upscale.ts';
 import { referenceProtocol } from './video-references.ts';
-import { arkImageFeatures, standardImageFeatures } from './ark-image.ts';
+import { arkImageFeatures, relaySizeProfile, standardImageFeatures } from './ark-image.ts';
 import { agnesVideoFeatures, arkVideoModes, compatibleVideoProtocol, isArkProvider, isManualCompatibleModel, permitsOpenAIVideo, runwayFrameCapabilities } from './compatible-provider.ts';
 import { canonicalizeImageMode, canonicalizeVideoMode } from './model-capabilities.ts';
-import { customGptSize, gptSizeCapabilities } from './image-ratios.ts';
+import { customGptSize, relaySizeCapabilities } from './image-ratios.ts';
 import { compatibleProtocols } from './model-types.ts';
 import type { CompatibleModelDeclaration, CompatibleModelInfo, ModelDescriptor, ModelModality, VideoAudioCapability } from './types.ts';
 
@@ -323,7 +323,8 @@ function resolveModel(
       ...model, supportedModes: undefined, supportsReferenceImages: declared.supportsReferenceImages,
       capabilities: { ...model.capabilities, maxInputImages: declared.maxInputImages },
     });
-    const sizes = standard && customGptSize(id) ? gptSizeCapabilities(manual?.capabilities, row) : undefined;
+    const profile = relaySizeProfile(id);
+    const sizes = standard && (customGptSize(id) || profile) ? relaySizeCapabilities(manual?.capabilities, row, profile) : undefined;
     const supported = features ? features.supportedModes : ['text-to-image'];
     model.supportedModes = supported.filter(mode =>
       (!modes?.length || modes.includes(canonicalizeImageMode(mode))) &&

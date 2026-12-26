@@ -1,7 +1,7 @@
 import { isArkProvider } from './compatible-provider.ts';
 import { canonicalizeImageMode } from './model-capabilities.ts';
 import type { CompatibleModelDeclaration, ModelDescriptor } from './types.ts';
-import { customGptSize, fixedImageRatios, fixedImageSize, gptImageSize, legacySeedreamRatios, standardGptImage } from './image-ratios.ts';
+import { customGptSize, fixedImageRatios, fixedImageSize, profileImageSize, legacySeedreamRatios, standardGptImage } from './image-ratios.ts';
 
 function seedreamProfile(model: string) {
   const version = /^(?:doubao-)?seedream-(.+?)(?:-\d{6,8})?$/i.exec(model)?.[1].toLowerCase();
@@ -56,6 +56,33 @@ export function standardImageFeatures(id: string, declared: CompatibleModelDecla
   };
 }
 
+export function relaySizeProfile(model: string) {
+  const seedream = seedreamProfile(model.replace(/^bytedance\//i, '').replace(/\/(?:text-to-image|edit)$/i, '').replace(/seedream-v?(\d)\.(\d)/i, 'seedream-$1-$2'));
+  if (seedream) return {
+    ratios: seedream.maxInputImages ? fixedImageRatios : legacySeedreamRatios,
+    tiers: seedream.resolutions, defaultTier: seedream.maxInputImages ? '2K' : '1K',
+  };
+  const gemini = /^(?:google\/)?gemini-\d+(?:\.\d+)?-[a-z0-9-]*image(?:-preview)?$/i.test(model);
+  const banana = /^(?:[^/]+\/)?(?:gemini-)?nano[-_]?banana(?:[-_]?(?:pro|[23]))?(?:\/(?:text-to-image|edit))?$/i.test(model);
+  if (gemini || banana) {
+    return { ratios: fixedImageRatios, tiers: ['1K', '2K', '4K'], defaultTier: '1K' };
+  }
+}
+
+function relayImageSize(model: string, descriptor: ModelDescriptor | undefined, editing: boolean,
+  ratio: string, resolution?: string): { size?: string; error?: string } {
+  if (ratio === 'auto') return {};
+  if (customGptSize(model)) return profileImageSize(model, descriptor?.capabilities, editing, ratio, resolution);
+  // GPT Image 1 exposes only square, portrait and landscape presets on resolved channels.
+  if (descriptor && standardGptImage(model) && fixedImageRatios.some(value => value === ratio)) {
+    const [x, y] = ratio.split(':').map(Number);
+    return { size: x === y ? '1024x1024' : x > y ? '1536x1024' : '1024x1536' };
+  }
+  const profile = relaySizeProfile(model);
+  if (!profile) return {};
+  return profileImageSize(model, descriptor?.capabilities, editing, ratio, resolution, profile);
+}
+
 // Missing input blocks dispatch, but model availability must allow wiring the source later.
 export function compatibleImageSpec(
   providerId: string, baseUrl: string, entry: ModelDescriptor | string,
@@ -93,7 +120,7 @@ export function compatibleImageSpec(
     }
     const editing = required === 'image-to-image';
     if (editing && count !== undefined && count > max) return { error: `${model} supports at most ${max} images.` };
-    const output = customGptSize(model) ? gptImageSize(model, descriptor?.capabilities, editing, ratio, params.resolution) : {};
+    const output = relayImageSize(model, descriptor, editing, ratio, params.resolution);
     if (output.error) return output;
     if (editing && count === 0) return { inputError: 'Image editing requires a source image.' };
     return {

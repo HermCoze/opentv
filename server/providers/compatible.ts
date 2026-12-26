@@ -18,6 +18,8 @@ import { readErrorBody } from './error-body.ts';
 import { compatibleApiBase } from '../../shared/video-references.ts';
 import { arkVideoModes, isArkProvider, isRunwayEndpoint } from '../../shared/compatible-provider.ts';
 import { readCompatibleCatalog } from '../../shared/compatible-capabilities.ts';
+import { customGptSize } from '../../shared/image-ratios.ts';
+import { sendSizedImage } from './compatible-image-size.ts';
 import { compatibleImageSpec } from '../../shared/ark-image.ts';
 import type { ModelDescriptor, ProviderTestResult } from '../../shared/types.ts';
 import { buildProviderConnectionFailure } from '../../shared/provider-errors.ts';
@@ -578,6 +580,7 @@ export async function generateCompatibleImage(opts: ImageGenerationRequest & {
   const refs = opts.referenceImages ?? [];
   const { error, inputError, edit, ...output } = compatibleImageSpec(opts.providerId ?? '', baseUrl, opts.descriptor ?? opts.model, opts, refs.length);
   if (error || inputError) throw new Error(error ?? inputError);
+  const optionalSize = output.size && !isArkProvider(opts.providerId ?? '', baseUrl) && !customGptSize(opts.descriptor?.id ?? opts.model);
   const prompt = refs.length && !opts.prompt.trim() ? 'Enhance details while preserving the original subject and composition.' : opts.prompt;
   if (opts.resolvedMask && (!edit || !refs.length || !opts.resolvedMask.path)) throw new Error('A mask requires an image edit.');
   if (edit) {
@@ -589,16 +592,17 @@ export async function generateCompatibleImage(opts: ImageGenerationRequest & {
     const { editBody, editInputs, editResults } = await import('./compatible-image.ts');
     const json = edit === 'json';
     const images = await generationStep('read', () => editInputs(refs, json, opts.signal, opts.resolvedMask?.path));
-    const body = editBody(images, json, { model: opts.model, prompt, ...output, n: opts.n });
+    const makeBody = (size?: string) => editBody(images, json, { model: opts.model, prompt, ...output, size, n: opts.n });
+    const body = makeBody(output.size);
     opts.signal?.throwIfAborted();
     await opts.beforeDispatch?.();
     const timeout = AbortSignal.timeout(180_000);
     const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
     signal.throwIfAborted();
-    const res = await compatibleFetch(`${baseUrl}/images/edits`, {
+    const res = await sendSizedImage(body => compatibleFetch(`${baseUrl}/images/edits`, {
       method: 'POST', redirect: 'error', signal, body,
       headers: compatHeaders(opts.apiKey, json ? { 'Content-Type': 'application/json' } : {}),
-    });
+    }), body, signal, optionalSize ? makeBody : undefined);
     return editResults(res, signal, compatibleFetch);
   }
   const images = await generationStep('read', async () => {
@@ -611,19 +615,17 @@ export async function generateCompatibleImage(opts: ImageGenerationRequest & {
   opts.signal?.throwIfAborted();
   await opts.beforeDispatch?.();
   opts.signal?.throwIfAborted();
-  const res = await compatibleFetch(`${baseUrl}/images/generations`, {
-    method: 'POST',
+  const signal = opts.signal ?? AbortSignal.timeout(180_000);
+  const makeBody = (size?: string) => JSON.stringify({
+    model: opts.model, prompt,
+    ...(images.length && { image: images.length === 1 ? images[0] : images }),
+    ...output, size, ...(opts.n ? { n: opts.n } : {}),
+  });
+  const res = await sendSizedImage(body => compatibleFetch(`${baseUrl}/images/generations`, {
+    method: 'POST', body, signal,
     redirect: images.length || opts.apiKey ? 'error' : 'follow',
     headers: compatHeaders(opts.apiKey, { 'Content-Type': 'application/json' }),
-    body: JSON.stringify({
-      model: opts.model,
-      prompt,
-      ...(images.length && { image: images.length === 1 ? images[0] : images }),
-      ...output,
-      ...(opts.n ? { n: opts.n } : {}),
-    }),
-    signal: opts.signal ?? AbortSignal.timeout(180_000),
-  });
+  }), makeBody(output.size), signal, optionalSize ? makeBody : undefined);
   if (!res.ok) {
     const body = res.headers.get('content-type')?.includes('json') ? await readErrorBody(res) : await res.text().catch(() => '');
     throw new Error(`Compatible image failed (HTTP ${res.status}): ${compatibleErrorDetail(body, opts.apiKey)}`);
