@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
+import { EventEmitter, once } from 'node:events';
 import os from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -57,7 +58,7 @@ test('library migration previews, cancellation, recovery choices and restart res
     let attempt = 0;
     let cancel: () => void;
     let override = true;
-    let opened = false;
+    const opened = new EventEmitter();
     let real: ((command: LibraryCommand) => Promise<LibraryResult>) | undefined;
     await page.exposeFunction('libraryRequest', async (command: LibraryCommand): Promise<LibraryResult> => {
       if (real) return real(command);
@@ -80,7 +81,7 @@ test('library migration previews, cancellation, recovery choices and restart res
           status = { pending: [] };
           return { outcome: { status: command.action === 'resume' ? 'pendingRestart'
             : command.action === 'abandon' ? 'abandoned' : 'forgotten', retained: true, problems: [] } };
-        case 'openPrevious': opened = command.id === id; return {};
+        case 'openPrevious': opened.emit('open', command.id); return {};
         case 'copyDismiss': status = { pending: status.pending }; return {};
         default: throw new Error('Unexpected command');
       }
@@ -145,8 +146,10 @@ test('library migration previews, cancellation, recovery choices and restart res
     await page.reload();
     await title(t.completed);
     await shot('completed');
+    // The request crosses from the page to Node after the click resolves.
+    const request = once(opened, 'open', { signal: AbortSignal.timeout(12000) });
     await click('migration-open');
-    assert.ok(opened);
+    assert.deepEqual(await request, [id]);
     await click('migration-close');
     await page.reload();
     await page.waitForSelector(selector('library-migrate'));
