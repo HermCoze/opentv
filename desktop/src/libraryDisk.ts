@@ -32,14 +32,19 @@ export function cloudPath(dir: string, env: NodeJS.ProcessEnv) {
     || [env.OneDrive, env.OneDriveConsumer, env.OneDriveCommercial].some(root => root && isLibraryPath(root, dir));
 }
 
+export function windowsDiskType(stdout: string): Disk {
+  const result = stdout.trim();
+  if (result === 'fixed' || result === 'network' || result === 'cloud' || result === 'removable' || result === 'unknown') return result;
+  return 'diskCheck';
+}
+
 export async function diskType(dir: string, env: NodeJS.ProcessEnv): Promise<Disk> {
   const options = { timeout: 8000, windowsHide: true, env: { ...env, OPENTV_PICKED_FOLDER: dir } };
   try {
     if (process.platform === 'win32') {
       const exe = path.join(env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-      const result = (await run(exe, ['-NoProfile', '-NonInteractive', '-Command', driveCheck], options)).stdout.trim();
-      if (result === 'fixed' || result === 'network' || result === 'cloud' || result === 'removable') return result;
-      return 'diskCheck';
+      const { stdout } = await run(exe, ['-NoProfile', '-NonInteractive', '-Command', driveCheck], options);
+      return windowsDiskType(stdout);
     } else if (process.platform === 'darwin') {
       // diskutil accepts a device or mount point, not an arbitrary subfolder.
       const volume = await run('/bin/df', ['-P', dir], options);

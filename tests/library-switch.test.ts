@@ -11,6 +11,7 @@ import { findActivation, parseOpenTargetArgs } from '../desktop/src/activation.t
 import { uploadBundle } from '../desktop/src/import-bundle.ts';
 import { decodeDraft, type DraftKey } from '../shared/canvas-drafts.ts';
 import { desktopDrafts, openDrafts } from '../desktop/src/canvasDrafts.ts';
+import { windowsDiskType } from '../desktop/src/libraryDisk.ts';
 import * as libraryService from '../desktop/src/libraryService.ts';
 import { createMaintenance } from '../desktop/src/maintenance.ts';
 import { waitForSidecar } from '../desktop/src/sidecar-ipc.ts';
@@ -205,6 +206,12 @@ test('native choice and plan cancellation, forged sender, paths, replay, overrid
   await fs.writeFile(path.join(f.target, '.other'), 'keep');
   assert.equal((await send({ action: 'commit', id: selected.plan!.id })).error, 'nonempty');
   assert.equal(requireProjectsLocation(f.env).dir, f.old);
+});
+
+test('an unknown Windows disk is distinct from a failed PowerShell check', () => {
+  assert.equal(windowsDiskType('unknown\r\n'), 'unknown');
+  assert.equal(windowsDiskType(''), 'diskCheck');
+  assert.equal(windowsDiskType('unexpected'), 'diskCheck');
 });
 
 test('reject unsafe targets with a reason before stopping the service', async t => {

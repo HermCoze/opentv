@@ -58,11 +58,16 @@ jobs:
         # npm does not retry registry hiccups. Retry only fetch and network errors;
         # signature or provenance verdicts fail at once.
         run: |
+          attestation='https://registry.npmjs.org/-/npm/v1/attestations/@oxc-parser%2fbinding-linux-x64-gnu@0.160.0'
           for attempt in 1 2 3; do
             if out=$(npm --prefix "$PROJECT" audit signatures 2>&1); then echo "$out"; exit 0; fi
             echo "$out"
             if [[ $attempt == 3 ]] || ! grep -qE 'code (FETCH_ERROR|E408|E429|E5[0-9][0-9]|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN)' <<< "$out"; then
               exit 1
+            fi
+            if grep -Fxq "npm error invalid json response body at $attestation reason: Unexpected token 'O', \"OK" <<< "$out"; then
+              export NODE_OPTIONS="${NODE_OPTIONS:-} --require=./scripts/ci/retry-npm-attestation.cjs"
+              export npm_config_cache="$RUNNER_TEMP/npm-attestation-retry-$attempt"
             fi
             sleep $((attempt * 15))
           done

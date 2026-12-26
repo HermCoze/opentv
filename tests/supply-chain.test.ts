@@ -844,11 +844,22 @@ test('npm audit signatures retries registry fetch errors but never invalid signa
   const { audit } = parse(read(workflows + 'dependency-review.yml')).jobs;
   const step = audit.steps.find((s: { name?: string }) => s.name === 'Verify registry signatures and provenance');
   const run = (outputs: string[]) => {
-    // Each fake npm call prints the next scripted output; "ok" succeeds.
-    const fake = `npm() { echo x >> "$SCRIPT.calls"; out=$(sed -n "$(wc -l < "$SCRIPT.calls" | tr -d ' ')p" "$SCRIPT"); echo "$out" >&2; [[ "$out" == ok ]]; }; sleep() { :; }\n`;
+    const fake = `
+      npm() {
+        echo x >> "$SCRIPT.calls"
+        out=$(cat "$SCRIPT.$(wc -l < "$SCRIPT.calls" | tr -d ' ')")
+        echo "$out" >&2
+        if [[ "$out" == retry ]]; then
+          [[ "$NODE_OPTIONS" == *--require=./scripts/ci/retry-npm-attestation.cjs && -n "$npm_config_cache" ]]
+        else
+          [[ "$out" == ok ]]
+        fi
+      }
+      sleep() { :; }
+    `;
     const dir = mkdtempSync(join(tmpdir(), 'opentv-audit-'));
     try {
-      writeFileSync(join(dir, 'script'), outputs.join('\n') + '\n');
+      outputs.forEach((out, i) => writeFileSync(join(dir, 'script.' + (i + 1)), out));
       const result = spawnSync('bash', ['-e', '-c', fake + step.run], {
         encoding: 'utf8', env: { PATH: [dirname(process.execPath), '/usr/bin', '/bin'].join(delimiter), PROJECT: 'x', SCRIPT: join(dir, 'script') },
       });
@@ -861,6 +872,23 @@ test('npm audit signatures retries registry fetch errors but never invalid signa
   assert.deepEqual(run(['npm error code E503', 'npm error code ECONNRESET', 'ok']), { status: 0, calls: 3 });
   assert.equal(run(Array(5).fill('npm error code E429')).status, 1);
   assert.ok(run(Array(5).fill('npm error code E429')).calls <= 3);
+  const url = 'https://registry.npmjs.org/-/npm/v1/attestations/@oxc-parser%2fbinding-linux-x64-gnu@0.160.0';
+  const fault = `npm error code FETCH_ERROR\nnpm error invalid json response body at ${url} reason: Unexpected token 'O', "OK\nnpm error " is not valid JSON`;
+  assert.deepEqual(run(['npm error code FETCH_ERROR', 'retry']), { status: 1, calls: 2 });
+  assert.deepEqual(run([fault, 'retry']), { status: 0, calls: 2 });
+  assert.deepEqual(run([fault, '1 package has an invalid attestation', 'ok']), { status: 1, calls: 2 });
+  assert.deepEqual(run([fault, fault, fault, 'ok']), { status: 1, calls: 3 });
   // A verdict about the packages is final.
   assert.deepEqual(run(['1 package has an invalid registry signature', 'ok']), { status: 1, calls: 1 });
+});
+
+test('the npm retry changes only the registry path for the affected attestation', () => {
+  const https = { request: (options: object) => options };
+  runInNewContext(read('scripts/ci/retry-npm-attestation.cjs'), { require: () => https });
+  const path = '/-/npm/v1/attestations/@oxc-parser%2fbinding-linux-x64-gnu@0.160.0';
+  const options = { hostname: 'registry.npmjs.org', method: 'GET', path };
+  assert.deepEqual({ ...https.request(options) }, { ...options, path: path.replace('%2f', '/') });
+  for (const other of [{ ...options, path: path + '1' }, { ...options, hostname: 'example.invalid' }]) {
+    assert.equal(https.request(other), other);
+  }
 });

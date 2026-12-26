@@ -108,7 +108,8 @@ async function probeJson(response: Response) {
 // Requests to this machine never go through an environment proxy, whether the
 // address came from runtime.json, a flag or a variable.
 function sendTo(url: string, init: RequestInit) {
-  return /^http:\/\/127\.0\.0\.1:\d+(\/|$)/.test(url) ? loopbackFetch(url, init) : fetch(url, init);
+  return /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):\d+(\/|$)/i.test(url)
+    ? loopbackFetch(url, init, true) : fetch(url, init);
 }
 
 async function readOriginHealth(

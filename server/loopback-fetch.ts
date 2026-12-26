@@ -3,9 +3,10 @@ import { Readable } from 'node:stream';
 
 // Bare JSON and ZIP requests to our own sidecar. A shell may enable Node's
 // environment proxy without a NO_PROXY exception for localhost.
-export async function loopbackFetch(url: string, init: RequestInit = {}) {
+export async function loopbackFetch(url: string, init: RequestInit = {}, allowAliases = false) {
   const target = new URL(url);
-  if (target.protocol !== 'http:' || target.hostname !== '127.0.0.1' || target.username || target.password) {
+  const local = target.hostname === '127.0.0.1' || (allowAliases && ['localhost', '[::1]'].includes(target.hostname));
+  if (target.protocol !== 'http:' || !local || target.username || target.password) {
     throw new Error('Invalid Studio loopback address');
   }
   const { body, method, signal } = init;

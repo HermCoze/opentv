@@ -115,6 +115,23 @@ test('an environment proxy never sees requests to a local Studio', async t => {
   };
   await check();
   await check('--server-url', record.origin);
+  await check('--server-url', 'http://localhost:' + record.port);
+
+  const paths: string[] = [];
+  const ipv6 = createServer((req, res) => {
+    paths.push(req.url!);
+    req.resume();
+    res.end(JSON.stringify(req.url === '/api/health' ? hostedHealth : { project: {}, canvas: {} }));
+  });
+  ipv6.listen(0, '::1');
+  await once(ipv6, 'listening');
+  cleanup.push(() => new Promise<void>(resolve => ipv6.close(() => resolve())));
+  const listener = ipv6.address();
+  assert.ok(listener && typeof listener === 'object');
+  assert.equal((await cli('project', 'import', out, '--server-url', 'http://[::1]:' + listener.port)).exit, 0);
+  assert.deepEqual(paths, ['/api/health', '/api/projects/import?wait=1']);
+  assert.equal(connections, 0);
+
   Object.assign(env, { OPENTV_SERVER_URL: record.origin });
   await check();
 });
