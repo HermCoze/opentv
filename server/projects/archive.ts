@@ -1,3 +1,4 @@
+import { visitCanvasMedia } from './canvas-assets.ts';
 import { copyFile, link, mkdir, rm, readdir, readFile, realpath, stat, inLibrary } from './project-files.ts';
 import { compression, compressedStream } from './archive-output.ts';
 import { isWorkflowSource } from '../../shared/media-refs.ts';
@@ -136,20 +137,9 @@ function checkCanvasAssets(
     const checkRef = (ref: AssetRef) => {
       if (!ref.sourceProjectId && !isExternalAssetUrl(ref.url)) check(ref.relativePath);
     };
-    check(data.imageMask?.relativePath);
-    data.inputAssets?.forEach(checkRef);
-    data.outputAssets?.forEach(checkRef);
-    const stage = data.stage3d;
-    check(stage?.glbRelativePath);
-    check(stage?.backdropImagePath);
-    stage?.props?.forEach(prop => check(prop.glbRelativePath));
-    stage?.cameras?.forEach(cam => {
-      if (!isExternalAssetUrl(cam.lastCaptureUrl)) check(cam.lastCapturePath);
-    });
-    stage?.snapshots?.forEach(snap => check(snap.assetPath));
-    check(data.editorTimeline?.lastRenderedAssetPath);
-    data.editorTimeline?.clips?.forEach(clip => {
-      if (!clip.sourceProjectId) check(clip.assetPath);
+    visitCanvasMedia(data, {
+      path: check, render: check, ref: checkRef,
+      clip(clip) { if (!clip.sourceProjectId) check(clip.assetPath); },
     });
 
     // Keep the reference and index so Locate original can restore the file.

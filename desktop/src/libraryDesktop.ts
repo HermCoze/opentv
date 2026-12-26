@@ -103,7 +103,8 @@ async function restart(context: Boot, early: Activation[] = []) {
 export async function failedLibraryStart(location: ProjectsLocation, digest: string | undefined, context: Boot) {
   const api = await service(context.appRoot);
   try {
-    const current = await api.prepareLibrary(location.configPath, context.env);
+    // Reopening a failed copy can itself roll back and consume the pending revision.
+    const current = digest?.startsWith('copy:') ? location : await api.prepareLibrary(location.configPath, context.env);
     if (!digest || current.pendingList !== digest) return false;
     if (current.manualRecovery) throw new Error('Library service unavailable');
     await api.rollbackLaunch(location, digest, context.env);

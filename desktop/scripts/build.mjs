@@ -152,7 +152,7 @@ const { metafile } = await build({
       }));
     },
   }],
-  entryPoints: ['src/libraryService.ts', '../server/index.ts', '../mcp/index.ts', '../cli/index.ts', '../server/agents/pi-smoke.ts', '../server/mcp/cleanup-cli.ts'],
+  entryPoints: ['src/libraryService.ts', 'src/migrationWorker.ts', '../server/index.ts', '../mcp/index.ts', '../cli/index.ts', '../server/agents/pi-smoke.ts', '../server/mcp/cleanup-cli.ts'],
   outbase: '..',
   outdir: '.stage',
   outExtension: { '.js': '.mjs' },
