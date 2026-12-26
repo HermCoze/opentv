@@ -262,7 +262,24 @@ test('media health and provider probes accept empty POSTs while sync routes stil
     for (const route of ['/skills/sync', '/mcp/sync']) assert.equal((await post(route)).status, 415, route);
   }
   assert.equal(probe.mock.callCount(), 2);
-  for (const call of probe.mock.calls) assert.deepEqual(call.arguments, ['test-provider', {}]);
+  for (const call of probe.mock.calls) {
+    assert.equal(call.arguments.length, 3);
+    assert.deepEqual(call.arguments.slice(0, 2), ['test-provider', {}]);
+    assert.ok(call.arguments[2] instanceof AbortSignal);
+  }
+});
+
+test('cancelling an in-flight provider probe returns no content', async t => {
+  const { app, providers, url, port } = await fixture(t);
+  const controller = new AbortController();
+  t.mock.method(providers, 'testProvider', async (_id: string, _body: unknown, signal: AbortSignal) => {
+    controller.abort();
+    signal.throwIfAborted();
+  });
+  const response = await app.request(url + '/api/providers/test-provider/test', {
+    method: 'POST', headers: { host: new URL(url).host }, signal: controller.signal,
+  }, { incoming: { socket: { localPort: port, remoteAddress: '127.0.0.1' } } });
+  assert.equal(response.status, 204);
 });
 
 test('local H3 stop accepts an empty POST while retaining origin and body restrictions', async t => {

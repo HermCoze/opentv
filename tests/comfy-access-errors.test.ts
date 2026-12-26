@@ -120,3 +120,8 @@ test('workflow parsing stops at a provider failure before a quoted ComfyUI opera
     }
   }
 });
+
+test('saved video node errors retain their label and generation-specific translation', () => {
+  const saved = 'MiniMaxH3Loader · Missing node. Install the node in ComfyUI and restart the engine.';
+  assert.equal(localMediaMessage(saved, 'zh-CN'), 'MiniMaxH3Loader · 缺少此节点。请在 ComfyUI 中安装该节点并重启引擎。');
+});

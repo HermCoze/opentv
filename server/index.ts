@@ -2298,10 +2298,7 @@ export async function createServer(
     return c.json({ target }, 200, { 'Cache-Control': 'no-store' });
   });
 
-  api.get('/providers', async (c) => {
-    const list = await providers.listProviders();
-    return c.json({ providers: list });
-  });
+  api.get('/providers', async c => c.json({ providers: await providers.listProviders() }));
 
   api.post('/providers', async (c) => {
     const body = await c.req.json<ProviderSaveInput>();
@@ -2310,8 +2307,7 @@ export async function createServer(
   });
 
   api.delete('/providers/:id', async (c) => {
-    const ok = await providers.deleteProvider(c.req.param('id'));
-    return c.json({ ok });
+    return c.json({ ok: await providers.deleteProvider(c.req.param('id')) });
   });
 
   api.post('/providers/:id/test', async (c) => {
@@ -2322,8 +2318,12 @@ export async function createServer(
       (body.catalogOnly !== undefined && typeof body.catalogOnly !== 'boolean')) {
       return c.json({ error: 'Invalid provider test input.' }, 400);
     }
-    const result = await providers.testProvider(c.req.param('id'), body);
-    return c.json(result);
+    try {
+      return c.json(await providers.testProvider(c.req.param('id'), body, c.req.raw.signal));
+    } catch (error) {
+      if (c.req.raw.signal.aborted) return c.body(null, 204);
+      throw error;
+    }
   });
 
   api.get('/models', async (c) => {
@@ -2523,18 +2523,21 @@ export async function createServer(
   // ==================== LOCAL MINIMAX H3 ====================
 
   api.get('/local-h3/status', async (c) => {
-    const refresh = c.req.query('refresh') === 'true';
-    const report = await runLocalH3Doctor(REPO_ROOT, { refresh });
-    return c.json(report);
+    return c.json(await runLocalH3Doctor(REPO_ROOT, { refresh: c.req.query('refresh') === 'true' }));
   });
 
   api.post('/local-h3/connect', async (c) => {
     await initialPolicy;
     if (!h3Enabled()) return unavailable(c);
     const body = (await c.req.json().catch(() => ({}))) as ConnectLocalH3Input;
-    const outcome = await connectLocalH3Provider(providers, REPO_ROOT, body, h3Enabled);
-    if (!outcome.ok) return outcome.unavailable ? unavailable(c) : c.json({ error: outcome.error }, outcome.status);
-    return c.json({ provider: outcome.provider, report: outcome.report });
+    try {
+      const outcome = await connectLocalH3Provider(providers, REPO_ROOT, body, h3Enabled, c.req.raw.signal);
+      if (!outcome.ok) return outcome.unavailable ? unavailable(c) : c.json({ error: outcome.error }, outcome.status);
+      return c.json({ provider: outcome.provider, report: outcome.report, missingVideoNodes: outcome.missingVideoNodes });
+    } catch (error) {
+      if (c.req.raw.signal.aborted) return c.body(null, 204);
+      throw error;
+    }
   });
 
   api.post('/local-h3/start', async (c) => {
@@ -2551,10 +2554,7 @@ export async function createServer(
   api.post('/local-h3/stop', async c => c.json({ stopped: await stopLocalH3(providers) }));
   api.post('/local-h3/cancel', (c) => c.json({ cancelled: cancelLocalH3(providers) }));
 
-  api.get('/local-h3/logs', async (c) => {
-    const status = getLocalH3LaunchStatus(providers);
-    return c.json(status);
-  });
+  api.get('/local-h3/logs', async c => c.json(getLocalH3LaunchStatus(providers)));
 
   // ==================== USER SETTINGS & DIAGNOSTICS ====================
 

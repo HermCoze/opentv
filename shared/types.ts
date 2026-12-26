@@ -627,8 +627,8 @@ export type ProviderConnectionErrorCode =
   | 'tls_error'
   | 'invalid_url'
   | 'network_unreachable';
-
 export interface ProviderTestResult {
+  missingVideoNodes?: string[];
   ok: boolean;
   message: string;
   errorCode?: ProviderConnectionErrorCode;

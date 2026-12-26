@@ -2,6 +2,13 @@ import type { LocalH3ServiceInfo, ProviderConfig } from './types.ts';
 
 export type LocalVideoEngine = LocalH3ServiceInfo['engine'];
 
+// Compare only for the settings badge. Never rewrite the saved request URL.
+export function sameLocalEndpoint(saved?: string, active?: string) {
+  const normalized = (value: string) => value.trim().replace(/\/+$/, '')
+    .replace(/(?<=^https?:\/\/)localhost(?=[:/]|$)/i, '127.0.0.1');
+  return Boolean(saved && active && normalized(saved) === normalized(active));
+}
+
 export function isTelaEndpointUrl(rawUrl?: string): boolean {
   const trimmed = (rawUrl || '').trim();
   if (!trimmed) return false;

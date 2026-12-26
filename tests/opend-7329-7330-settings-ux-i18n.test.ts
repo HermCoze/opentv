@@ -363,7 +363,7 @@ describe('OPEND-7329 & OPEND-7330: Settings nav empty state & Local H3 i18n', ()
       id: 'local-other', kind: 'local-video', enabled: true, baseUrl: 'http://127.0.0.1:8188',
     });
     for (const engine of ['comfyui', 'sglang', 'tela', 'freevideo'] as const) {
-      const baseUrl = 'http://127.0.0.1:9012';
+      const baseUrl = 'http://192.168.1.21:8189/comfy';
       const provider = await handle.providers.upsertProvider({
         id: 'local-minimax-h3', kind: 'local-video', enabled: true, baseUrl, notes: 'engine=' + engine,
       });
@@ -373,6 +373,10 @@ describe('OPEND-7329 & OPEND-7330: Settings nav empty state & Local H3 i18n', ()
       page.on('request', req => {
         const { origin, pathname: route } = new URL(req.url());
         if (origin !== url) return void req.abort();
+        if (route === '/api/providers/local-minimax-h3/test') {
+          const result = { ok: true, missingVideoNodes: ['MiniMaxH3Loader', 'MiniMaxH3Sampler'] };
+          return void req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(result) });
+        }
         if (route === '/api/local-h3/status' || route === '/api/local-h3/connect') {
           const result = route.endsWith('/status') ? report : { provider, report };
           return void req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(result) });
@@ -385,6 +389,11 @@ describe('OPEND-7329 & OPEND-7330: Settings nav empty state & Local H3 i18n', ()
       await page.click(toggle);
       const selected = await page.$eval('[data-testid="local-h3-external-server"] [aria-selected="true"]',
         el => el.getAttribute('data-testid'));
+      if (engine === 'comfyui' || engine === 'freevideo') {
+        await page.click('[data-testid="local-h3-external-preset-comfyui"]');
+        await page.waitForFunction(() => document.querySelector('[data-testid="local-h3-summary"]')
+          ?.textContent?.includes('MiniMaxH3Loader, MiniMaxH3Sampler'));
+      }
       const [request] = await Promise.all([
         page.waitForRequest(req => req.url() === url + '/api/local-h3/connect'),
         page.click('[data-testid="local-h3-external-connect-btn"]'),

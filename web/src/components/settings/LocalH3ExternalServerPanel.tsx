@@ -114,7 +114,12 @@ export function LocalH3ExternalServerPanel({
                   data-testid={`local-h3-external-preset-${preset.engine}`}
                   className="otv-h3-reqs-tab"
                   disabled={connecting}
-                  onClick={() => setDraft({ engine: preset.engine, url: preset.url })}
+                  onClick={() => {
+                    if (active) return;
+                    const saved = initialEndpoint(savedProvider, telaEndpoint);
+                    const savedTab = saved.engine === 'freevideo' ? 'comfyui' : saved.engine;
+                    setDraft(savedTab === preset.engine ? saved : { engine: preset.engine, url: preset.url });
+                  }}
                 >
                   <span>{copy[preset.key]}</span>
                 </Button>

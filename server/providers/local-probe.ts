@@ -23,7 +23,7 @@ export async function localModelCount(response: Response) {
   return models.data.length;
 }
 
-export async function comfySystemStats(response: Response) {
+async function comfySystemStats(response: Response) {
   const stats = await readProbe(response);
   const system = stats?.system;
   const devices = stats?.devices;
@@ -35,5 +35,33 @@ export async function comfySystemStats(response: Response) {
   return {
     version: typeof version === 'string' ? version : undefined,
     device: typeof device === 'string' ? device : undefined,
+  };
+}
+
+export async function probeComfyVideo(response: Response, options: {
+  baseUrl: string; headers: Record<string, string>; engine: 'freevideo' | 'comfyui';
+  customWorkflow: boolean; modelCount: number; startedAt: number; signal?: AbortSignal;
+}) {
+  const { version, device } = await comfySystemStats(response);
+  options.signal?.throwIfAborted();
+  if (!options.customWorkflow) {
+    // Discovery is advisory. Only a confirmed missing node warrants disabling video.
+    try {
+      const { probeVideoNodes } = await import('./local-video-preflight.ts');
+      const timeout = AbortSignal.timeout(1_000);
+      const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+      const warning = await probeVideoNodes(options.baseUrl, options.headers, signal);
+      if (warning) return { ok: true, ...warning, latencyMs: Date.now() - options.startedAt };
+    } catch {
+      // Keep the verified image connection on timeout or an unavailable preflight.
+      options.signal?.throwIfAborted();
+    }
+  }
+  const meta = [version ? `v${version}` : null, device || null].filter(Boolean).join(' · ');
+  return {
+    ok: true,
+    message: `Connected to local ${options.engine === 'freevideo' ? 'FreeVideo' : 'ComfyUI'}${meta ? ` (${meta})` : ''}`,
+    modelCount: options.modelCount,
+    latencyMs: Date.now() - options.startedAt,
   };
 }

@@ -131,6 +131,7 @@ import {
   resolveVideoModelSelectionPlan,
   showTakeSelector, textModeOptions,
 } from './nodeModeSelection';
+import { useLocalVideoWarnings } from '@/store/useLocalVideoWarnings';
 import { useI18n } from '@/store/useI18n';
 import { createStageActor, resolveStageActors, STAGE_ACTOR_LIMIT } from '@/utils/stage3dActors';
 import { editRecoveryId } from './editRecovery';
@@ -144,14 +145,13 @@ import { activeVisualTake, measuredSpecs, outputDuration, requestSpecs } from '@
 import { normalizeTrackingModelId, resolveTrackingBillingRoute } from '@shared/tracking-config';
 import { createTrackingEntryId, trackUiClick } from '@/tracking/tracert';
 import { useElementViewed } from '@/tracking/useElementViewed';
-import { ModelAvatar } from '../common/BrandIcons';
 import { MaterialVisualPreview } from '../common/MaterialVisualPreview';
 import { DockPresetsPopoverContent } from './DockPresetsPopover';
 import { LazyStyle } from '../common/LazyStyle';
 import dockSemanticsCss from './dock-semantics.css?inline';
 import { DockImageScenarioPopover } from './DockImageScenarioPopover';
 import {
-  DockModelPickerContent,
+  DockModelPickerContent, DockModelLabel,
   type IncompatibleModelEntry,
 } from './DockModelPickerContent';
 import { ImageSpecPopoverContent, VideoSpecPopoverContent } from './DockSpecControls';
@@ -1060,6 +1060,9 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
     }
     return findDockSelection(models, nodeModality, modelId, node.data.providerId);
   }, [models, allLocalAgentTextModels, modelId, nodeModality, node.data.providerId, providers, accountStatus]);
+  const videoWarnings = useLocalVideoWarnings(providers, openPop?.kind === 'models' && modelTab === 'video' ? true
+    : currentModel?.providerKind === 'local-video' && currentModel.modality === 'video' ? currentModel.providerId : undefined);
+  const missingNodes = currentModel?.modality === 'video' && videoWarnings[currentModel.providerId];
   const atlasHasApiKey = providers.some(p => p.kind === 'atlascloud' && p.enabled && p.hasApiKey);
   const odModelsForModality = useMemo(
     () =>
@@ -3473,20 +3476,8 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
                   setOpenPop((prev) => (prev?.kind === 'models' ? null : { kind: 'models' }));
                 }}
               >
-                <ModelAvatar
-                  modelId={modelId ?? ''}
-                  providerId={currentModel?.providerId}
-                  size="xs"
-                  preferMark
-                />
-                <span className="otv-dock-inline-label">{shortModelLabel}</span>
-                {effectiveModelPresentation?.tags[0] && (
-                  <span
-                    className="otv-dock-model-dot"
-                    data-tone={effectiveModelPresentation.tags[0].tone}
-                    aria-hidden="true"
-                  />
-                )}
+                <DockModelLabel modelId={modelId ?? ''} providerId={currentModel?.providerId} label={shortModelLabel}
+                  missing={missingNodes || undefined} tone={effectiveModelPresentation?.tags[0]?.tone} />
                 <RiArrowDownSLine size={11} className="otv-subtle" aria-hidden="true" />
               </Button>
 
@@ -3516,6 +3507,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
                     }}
                     modelSearch={modelSearch}
                     onModelSearchChange={setModelSearch}
+                    videoWarnings={videoWarnings}
                     filteredModels={compatibleModels}
                     incompatibleModels={incompatibleModels}
                     activeModeLabel={

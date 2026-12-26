@@ -83,3 +83,28 @@ test('local alias search accepts prefixes and substrings', () => {
   const alias = model.aliases![0].toLowerCase();
   assert.ok(matchesDockSearch(model, alias.slice(0, Math.max(1, alias.length - 2))));
 });
+
+test('missing video nodes disable only the video row and show recovery guidance in the dock', async t => {
+  const { loadCanvasStore } = await import('./helpers/canvas-store.ts');
+  const { createElement } = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { server: vite } = await loadCanvasStore(t);
+  const { DockModelPickerContent, DockModelLabel } = await vite.ssrLoadModule('/src/components/canvas/DockModelPickerContent.tsx');
+  const models = buildLocalVideoModels(provider, 'comfyui');
+  const missing = ['MiniMaxH3Loader'];
+  for (const modelTab of ['video', 'image']) {
+    const model = models.find(m => m.modality === modelTab)!;
+    const html = renderToStaticMarkup(createElement(DockModelPickerContent, {
+      modelTab, filteredModels: [model], providers: [provider], modelSearch: '', videoWarnings: { [provider.id]: missing },
+    }));
+    if (modelTab === 'video') {
+      assert.match(html, /<button[^>]*disabled=""[^>]*data-available="false"/);
+      assert.match(html, /MiniMaxH3Loader.*OPENTV_LOCAL_H3_WORKFLOW/);
+      const label = renderToStaticMarkup(createElement(DockModelLabel, { modelId: model.id, label: model.displayName, missing }));
+      assert.match(label, /otv-badge-warning.*MiniMaxH3Loader/);
+    } else {
+      assert.match(html, /data-available="true"/);
+      assert.doesNotMatch(html, /MiniMaxH3Loader/);
+    }
+  }
+});

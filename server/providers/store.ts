@@ -1180,7 +1180,7 @@ export class ProviderService {
     return logoutOpenDesign();
   }
 
-  async testProvider(id: string, input: ProviderTestInput = {}): Promise<ProviderTestResult> {
+  async testProvider(id: string, input: ProviderTestInput = {}, signal?: AbortSignal): Promise<ProviderTestResult> {
     const providers = await this.loadInternalProviders();
     const provider = providers.find((p) => p.id === id);
     if (!provider) return { ok: false, message: `Provider "${id}" not found.` };
@@ -1248,7 +1248,7 @@ export class ProviderService {
           ...provider,
           ...(testBaseUrl ? { baseUrl: testBaseUrl } : {}),
           ...(testApiKey !== undefined ? { apiKey: testApiKey } : {}),
-        });
+        }, undefined, signal);
       }
       const baseUrl = input.baseUrl?.trim() ?? provider.baseUrl;
       const changed = provider.kind === 'fal' ? falCatalogUrl(baseUrl) !== falCatalogUrl(provider.baseUrl) : baseUrl !== provider.baseUrl;

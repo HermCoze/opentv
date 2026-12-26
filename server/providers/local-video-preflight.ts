@@ -1,3 +1,4 @@
+import videoWarning from '../../shared/local-video-warning.json' with { type: 'json' };
 import copy from '../../shared/local-video-errors.json' with { type: 'json' };
 import { comfyPromptNodeLabel } from './comfy-output.ts';
 import { localFailure, LocalVideoRequestError } from './local-diagnostics.ts';
@@ -5,6 +6,7 @@ import { prepareComfyVideoOutput, type ComfyObjectInfo } from './comfy-video-out
 export { addComfyVideoOutput } from './comfy-video-output.ts';
 
 export class LocalVideoError extends LocalVideoRequestError {
+  readonly missingVideoNodes?: string[];
   readonly code: string;
   readonly status?: number;
 
@@ -15,6 +17,7 @@ export class LocalVideoError extends LocalVideoRequestError {
       : reason === 'model' ? 'engine_not_ready' : reason === 'response' ? 'backend_response' : reason;
     this.code = 'local_video_' + source;
     this.status = status;
+    if (reason === 'node' && label) this.missingVideoNodes = label.split(', ');
     localFailure(this, source, status, missing);
   }
 }
@@ -142,4 +145,15 @@ export async function comfyVideoPlan(base: string, headers: Record<string, strin
   const options = complete ? modelOptions(catalog[loader], freeVideoNode ? 'model' : 'model_name') : undefined;
   const fallback = freeVideoNode ? model : model.includes('ref2va') ? 'minimax-h3-ref2va' : 'minimax-h3-fl2va';
   return { freeVideoNode, output, checkpoint: (options && resolveVideoModel(options, model, true)) ?? fallback };
+}
+
+export async function probeVideoNodes(base: string, headers: Record<string, string>, signal: AbortSignal) {
+  try {
+    // Checkpoints and image inputs depend on the job.
+    await comfyVideoPlan(base, headers, '', false, signal);
+  } catch (error) {
+    if (!(error instanceof LocalVideoError) || !error.missingVideoNodes) throw error;
+    const missingVideoNodes = error.missingVideoNodes;
+    return { missingVideoNodes, message: missingVideoNodes.join(', ') + ' · ' + videoWarning['en-US'] };
+  }
 }

@@ -1,0 +1,6 @@
+{
+  "en-US": "Connected, but video nodes are missing. In FreeVideo choose Install & launch, switch to low-VRAM h3-ncnn-vulkan, or set OPENTV_LOCAL_H3_WORKFLOW to a ComfyUI API workflow and restart OpenTV.",
+  "zh-CN": "已连接，但缺少视频节点。请在 FreeVideo 中选择「安装并启动」，切换至低显存兼容模式 h3-ncnn-vulkan，或将 OPENTV_LOCAL_H3_WORKFLOW 设为 ComfyUI API 工作流并重启 OpenTV。",
+  "ja-JP": "接続済みですが、動画ノードが不足しています。FreeVideo で「Install & launch」を選ぶか、省 VRAM の h3-ncnn-vulkan に切り替えるか、OPENTV_LOCAL_H3_WORKFLOW に ComfyUI API ワークフローを指定して OpenTV を再起動してください。",
+  "ko-KR": "연결되었지만 동영상 노드가 없습니다. FreeVideo에서 Install & launch를 선택하거나 저사양 h3-ncnn-vulkan으로 전환하세요. 또는 OPENTV_LOCAL_H3_WORKFLOW에 ComfyUI API 워크플로를 지정하고 OpenTV를 다시 시작하세요."
+}

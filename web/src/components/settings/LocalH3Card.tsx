@@ -1,3 +1,6 @@
+import { sameLocalEndpoint } from '@shared/local-video-engine';
+import { useLocalVideoWarnings } from '../../store/useLocalVideoWarnings';
+import { useI18n } from '../../store/useI18n';
 import { BRAND } from '@shared/brand';
 import { visibleInterval } from '@/utils/visibleInterval';
 import { animateSpinner } from '@/utils/animateSpinner';
@@ -133,7 +136,10 @@ export function LocalH3Card() {
     }, 2000, null);
   }, [launchState?.running, loadLaunchLogs, loadStatus]);
 
-  const localProvider = providers.find((p) => p.kind === 'local-video' && p.enabled);
+  const copy = useI18n();
+  const localProvider = providers.find(p => p.id === 'local-minimax-h3' && p.kind === 'local-video' && p.enabled);
+  const missing = useLocalVideoWarnings(providers, loading || connecting ? undefined : localProvider?.id)['local-minimax-h3'];
+  const warning = missing?.length ? missing.join(', ') + ' · ' + copy.videoNodeHelp : undefined;
   const runningService = report?.services.find((s) => s.running);
   const h3cService = report?.services.find((s) => s.engine === 'h3c');
   const h3NcnnService = report?.services.find((s) => s.engine === 'h3-ncnn');
@@ -170,6 +176,7 @@ export function LocalH3Card() {
   const activeEngine = isNcnnSelected && h3NcnnService?.running ? 'h3-ncnn' : (report?.activeEngine ?? runningService?.engine);
   const activeEndpoint = isNcnnSelected && h3NcnnService?.endpoint ? h3NcnnService.endpoint : (report?.activeEndpoint ?? runningService?.endpoint);
 
+  const connected = !warning && sameLocalEndpoint(localProvider?.baseUrl, activeEndpoint);
   const handleConnect = async () => {
     if (!activeEndpoint && !activeEngine) return;
     trackUiClick('settings_local_h3', 'connect_local_h3', {
@@ -180,11 +187,13 @@ export function LocalH3Card() {
       const res = await api.connectLocalH3({
         baseUrl: activeEndpoint,
         engine: activeEngine,
+        verify: activeEngine === 'comfyui' || activeEngine === 'freevideo',
         ...(activeEngine === 'h3-ncnn' ? { roughMode: ncnnRoughMode } : {}),
       });
       setReport(res.report);
       await Promise.all([refreshProviders(), refreshModels()]);
-      pushToast(
+      if (res.missingVideoNodes?.length) pushToast(copy.missingVideoNodes, 'info');
+      else pushToast(
         isZh
           ? `已接入本地 MiniMax H3 (${activeEngine ?? 'local'})`
           : `Connected local MiniMax H3 (${activeEngine ?? 'local'})`,
@@ -210,21 +219,14 @@ export function LocalH3Card() {
     });
     setConnecting(true);
     try {
-      const res = await api.connectLocalH3({
-        baseUrl: input.baseUrl,
-        engine: input.engine,
-        ...(input.apiKey ? { apiKey: input.apiKey } : {}),
-        verify: true,
-      });
+      const res = await api.connectLocalH3({ ...input, verify: true });
       setReport(res.report);
       await Promise.all([refreshProviders(), refreshModels()]);
-      pushToast(`${externalCopy.connectedToast} (${input.engine})`, 'success');
+      if (res.missingVideoNodes?.length) pushToast(copy.missingVideoNodes, 'info');
+      else pushToast(`${externalCopy.connectedToast} (${input.engine})`, 'success');
       return true;
     } catch (err) {
-      pushToast(
-        err instanceof Error ? err.message : externalCopy.connectFailedToast,
-        'error',
-      );
+      pushToast(err instanceof Error ? err.message : externalCopy.connectFailedToast, 'error');
       return false;
     } finally {
       setConnecting(false);
@@ -341,7 +343,7 @@ export function LocalH3Card() {
                               : 'Cloud Recommended')}
               </span>
             )}
-            {localProvider && isReadyRunning && (
+            {warning ? <span className="otv-badge otv-badge-warning">{copy.missingVideoNodes}</span> : connected && isReadyRunning && (
               <span className="otv-badge otv-badge-success">
                 {isZh ? `已接入 ${BRAND.displayName}` : 'Connected'}
               </span>
@@ -352,19 +354,19 @@ export function LocalH3Card() {
             data-testid="local-h3-summary"
             style={{ fontSize: 'var(--od-text-sm)', marginTop: 'var(--od-space-3, var(--otv-compact-gap))', overflowWrap: 'anywhere' }}
           >
-            {loading && !report
+            {warning ?? (loading && !report
               ? isZh
                 ? '正在检测本机显卡、内存与本地推理服务...'
                 : 'Probing local GPU, memory, and inference services...'
               : error
                 ? error
-                : isReadyRunning && localProvider
+                : isReadyRunning && connected
                   ? isZh
                     ? `本地 MiniMax H3 推理引擎与完整权重已就绪并接入 ${BRAND.displayName}，可直接回画布免费生成视频。`
                     : `Local MiniMax H3 engine and full weights are ready and connected to ${BRAND.displayName} — generate locally at $0.`
                   : report
                     ? formatLocalH3Summary(report, summaryLocale)
-                    : null}
+                    : null)}
           </div>
         </div>
 
@@ -394,11 +396,11 @@ export function LocalH3Card() {
           {setupEnabled && report && isReadyRunning && (
             <Button
               type="button"
-              variant={localProvider ? 'secondary' : 'primary'}
+              variant={connected ? 'secondary' : 'primary'}
               size="md"
               disabled={connecting}
               icon={
-                localProvider ? (
+                connected ? (
                   <RiCheckLine size={13} aria-hidden="true" />
                 ) : (
                   <RiPlugLine size={13} aria-hidden="true" />
@@ -412,7 +414,7 @@ export function LocalH3Card() {
                   ? isZh
                     ? '同步中...'
                     : 'Syncing...'
-                  : localProvider
+                  : connected
                     ? isZh
                       ? '已就绪 · 刷新模型'
                       : 'Ready · Refresh'
@@ -506,7 +508,7 @@ export function LocalH3Card() {
       {report && (
         <LocalH3ExternalServerPanel
           copy={externalCopy}
-          savedProvider={providers.find(p => p.id === 'local-minimax-h3' && p.kind === 'local-video' && p.enabled)}
+          savedProvider={localProvider}
           telaEndpoint={report.services.find(s => s.engine === 'tela' && s.running)?.endpoint}
           connecting={connecting}
           onConnect={handleExternalConnect}

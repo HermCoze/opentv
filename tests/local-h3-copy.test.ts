@@ -1,3 +1,4 @@
+import { sameLocalEndpoint } from '../shared/local-video-engine.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { getModelPresentation } from '../shared/model-presentation.ts';
@@ -38,3 +39,11 @@ for (const [engine, message] of [
     }
   });
 }
+
+test('the connected badge accepts loopback aliases but distinguishes ports and prefixes', () => {
+  const active = 'http://127.0.0.1:8188';
+  assert.ok(sameLocalEndpoint('http://localhost:8188/', active));
+  assert.ok(!sameLocalEndpoint('http://localhost:8189', active));
+  assert.ok(!sameLocalEndpoint('http://localhost:8188/comfy', active));
+  assert.ok(!sameLocalEndpoint('http://localhost.example:8188', active));
+});
