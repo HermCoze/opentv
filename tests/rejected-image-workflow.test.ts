@@ -79,9 +79,10 @@ test('canvas run controls account for upstream images regenerated in the same wo
     const fromNode = await menu(frame, downstream);
     const stale = await menu('.react-flow__pane', '.otv-ctx-item.warning');
     await page.click(frame);
-    await page.keyboard.down('Control');
+    const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
+    await page.keyboard.down(modifier);
     await page.click(shot);
-    await page.keyboard.up('Control');
+    await page.keyboard.up(modifier);
     await page.waitForSelector('.otv-multiselect-bar');
     const selected = await page.$$eval('.otv-multiselect-bar button', buttons =>
       buttons.find(button => /批量运行|Run Selected/.test(button.innerText))?.disabled);

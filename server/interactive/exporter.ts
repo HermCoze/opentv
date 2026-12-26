@@ -3,6 +3,7 @@ import JSZip from 'jszip';
 import interactiveCopy from '../../shared/interactive-copy.json' with { type: 'json' };
 import {
   applyEffects, buildInitialVariables, clamp, createPlaySession, evaluateCondition,
+  compactPlaySession, PLAY_HISTORY_LIMIT, recentPlayKeys,
   getSpoilerSafeTree, getStoryEdges, getVisibleChoices, resolveBranchInteraction, restoreSave, serializeSave, stepPlaySession, unlock,
 } from '../../shared/interactive-engine.ts';
 import {
@@ -142,11 +143,13 @@ Promise<{ buffer: Buffer; contentType: string; summary: InteractiveExportSummary
 function engineSource() {
   const functions = [
     clamp, unlock, evaluateCondition, applyEffects, buildInitialVariables, getVisibleChoices, getStoryEdges,
-    createPlaySession, stepPlaySession, getSpoilerSafeTree, resolveBranchInteraction, serializeSave, restoreSave,
+    createPlaySession, stepPlaySession, getSpoilerSafeTree, resolveBranchInteraction,
+    recentPlayKeys, compactPlaySession, serializeSave, restoreSave,
   ];
   // Serialized engine functions lose their module scope in the offline player.
   return `const engineCopy = ${portableJson(interactiveCopy.engine)};
     const INTERACTIVE_SCHEMA_VERSION = ${INTERACTIVE_SCHEMA_VERSION};
+    const PLAY_HISTORY_LIMIT = ${PLAY_HISTORY_LIMIT};
     const structuredClone = value => JSON.parse(JSON.stringify(value));
     if (!Array.prototype.findLast) Object.defineProperty(Array.prototype, 'findLast', {
       value(predicate) {

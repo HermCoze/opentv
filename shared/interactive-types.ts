@@ -483,6 +483,9 @@ export interface NodeEntrySnapshot {
   nodeId: string;
   entryVars: StoryVariableMap;
   pathBeforeEntry: string[];
+  /** Earlier visits omitted from the bounded path, if any. */
+  pathOffset?: number;
+  previousChoiceNodeId?: string | null;
   enteredAtSeq: number;
 }
 
@@ -496,6 +499,7 @@ export interface PlaySessionState {
   status: PlaySessionStatus;
   variables: StoryVariableMap;
   currentPath: string[];
+  pathOffset?: number;
   unlockedNodeIds: string[];
   unlockedEndingIds: string[];
   lastChoiceNodeId: string | null;

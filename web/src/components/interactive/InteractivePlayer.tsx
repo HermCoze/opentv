@@ -532,7 +532,7 @@ const PlayerSession = forwardRef<InteractivePlayerHandle, InteractivePlayerProps
           <span className="otv-ig-badge">{endingTypes[ending?.kind ?? 'neutral']}</span>
           <h2>{ending?.title ?? node.title}</h2>
           <p>{ending?.summary ?? node.summary}</p>
-          <small>{copy.explored(session.currentPath.length, percent)}</small>
+          <small>{copy.explored((session.pathOffset ?? 0) + session.currentPath.length, percent)}</small>
           <div className="otv-ig-ending-actions" style={{ ...row, justifyContent: 'center' }}>
             {onShare && (
               <Button size="sm" variant="primary" icon={<RiShareForwardLine />} data-testid="player-ending-share" onClick={onShare}>

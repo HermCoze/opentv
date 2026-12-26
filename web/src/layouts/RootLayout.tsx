@@ -39,6 +39,7 @@ import { useRuntimeConfig } from '../store/useRuntimeConfig';
 import { useI18n } from '../store/useI18n';
 import { templateMediaMessage } from '../i18n/template-media';
 import { registerTemplateMediaMessage } from '../utils/errorDisplay';
+import { isPageVisible, subscribePageVisibility } from '../utils/pageVisibility';
 import { isHostChromeMode } from '../utils/hostChrome';
 
 registerTemplateMediaMessage(templateMediaMessage);
@@ -158,8 +159,8 @@ export function RootLayout() {
     }
   }, [openProject, navigate, createProject]);
 
-  // The remake studio polls its own workflow, including on background tabs.
-  const pauseWhenHidden = !hosted && !hostChrome && pathToHomeTab(location.pathname) === 'remake';
+  // Standalone home and editor tabs must receive non-replayable agent and studio commands.
+  const pauseWhenHidden = hosted || hostChrome || pathToHomeTab(location.pathname) === 'remake';
   useEffect(() => subscribeEvents((evt) => {
       handleAppEvent(evt);
       if (evt.type === 'studio:open') {
@@ -351,7 +352,7 @@ export function RootLayout() {
     let scheduled: number | undefined;
     const onFocusOrVisible = () => {
       window.clearTimeout(scheduled);
-      if (document.visibilityState === 'hidden') return;
+      if (!isPageVisible()) return;
       scheduled = window.setTimeout(() => void syncAccountOnReturn(), 30);
     };
     let remoteStart: number | undefined;
@@ -376,14 +377,14 @@ export function RootLayout() {
     };
     window.addEventListener('focus', onFocusOrVisible);
     if (!hosted) window.addEventListener('storage', onStorage);
-    document.addEventListener('visibilitychange', onFocusOrVisible);
+    const stopVisibility = subscribePageVisibility(onFocusOrVisible);
     return () => {
       window.clearTimeout(scheduled);
       window.clearTimeout(remoteStart);
       remoteStart = undefined;
       window.removeEventListener('focus', onFocusOrVisible);
       window.removeEventListener('storage', onStorage);
-      document.removeEventListener('visibilitychange', onFocusOrVisible);
+      stopVisibility();
     };
   }, [hosted, syncAccountOnReturn]);
 

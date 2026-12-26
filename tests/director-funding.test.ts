@@ -285,10 +285,8 @@ test('director retains a blocked home draft and checks fresh funding once on dou
     assert.equal((await response).status(), 409);
     await page.waitForSelector('[data-testid="director-funding"]', { timeout: 3000 });
     await page.click(composer);
-    const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
-    await page.keyboard.down(modifier);
-    await page.keyboard.press('a');
-    await page.keyboard.up(modifier);
+    // Headless macOS Chrome does not apply the native Select All shortcut.
+    await page.$eval(composer, el => (el as HTMLTextAreaElement).select());
     await page.keyboard.press('Backspace');
     await page.waitForSelector('[data-testid="director-funding"]', { hidden: true, timeout: 3000 });
   });

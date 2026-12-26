@@ -74,7 +74,11 @@ async function clientFixture(t: TestContext) {
   return {
     api, mountApi, apiFetch, apiUrl, subscribeEvents, openApiEvents, session,
     change: (account: Parameters<typeof accountChanged>[0]) => accountChanged(account),
-    timers, tick, sources, window, hostedStreams, stream,
+    timers, tick, sources, window, hostedStreams, stream, vite,
+    hide(hidden: boolean) {
+      globals.document.hidden = hidden;
+      globals.document.dispatchEvent(new Event('visibilitychange'));
+    },
   };
 }
 
@@ -413,11 +417,7 @@ test('hosted SSE reports HTTP failures, backs off and clears timers and listener
 });
 
 test('hidden remake tabs free their HTTP stream, including during backoff, and reconnect only once', async t => {
-  const { subscribeEvents, sources, timers } = await clientFixture(t);
-  const hide = (hidden: boolean) => {
-    Object.assign(document, { hidden });
-    document.dispatchEvent(new Event('visibilitychange'));
-  };
+  const { subscribeEvents, sources, timers, hide } = await clientFixture(t);
   hide(true);
   const stop = subscribeEvents(() => {}, undefined, { pauseWhenHidden: true });
   assert.equal(sources.length, 0);
@@ -455,4 +455,63 @@ test('desktop streams back off with jitter, recover promptly and release pending
   sources.at(-1)!.dispatchEvent(new Event('error'));
   stop();
   assert.equal(timers.size, 0);
+});
+
+test('parent and document visibility jointly release the preview and event stream without duplicate listeners', async t => {
+  const { window: target, subscribeEvents, sources, timers, vite, hide } = await clientFixture(t);
+  const { watchBannerVideo } = await vite.ssrLoadModule('/src/components/home/bannerVideo.ts');
+  const parent = new EventTarget();
+  Object.assign(target, { parent });
+  function message(visible: boolean, source = parent) {
+    target.dispatchEvent(Object.assign(new Event('message'), {
+      source, data: { type: 'opentv:visibility', source: 'opentv-dsh', visible },
+    }));
+  }
+  const calls: string[] = [];
+  const video = {
+    src: '', hasAttribute: () => !!video.src, getAttribute: () => video.src,
+    removeAttribute(name: string) { assert.equal(name, 'src'); video.src = ''; },
+    async play() { calls.push('play'); }, pause() { calls.push('pause'); }, load() { calls.push('load'); },
+  };
+  const stop = subscribeEvents(() => {}, 'p', { pauseWhenHidden: true });
+  const stopVideo = watchBannerVideo(video, 'sample.mp4', true);
+  assert.equal(getEventListeners(target, 'message').length, 1);
+  assert.equal(getEventListeners(document, 'visibilitychange').length, 1);
+  message(false, new EventTarget());
+  assert.equal(video.src, 'sample.mp4');
+  assert.equal(sources[0].closed, false);
+  message(false);
+  message(false);
+  assert.equal(video.src, '');
+  assert.deepEqual(calls, ['play', 'pause', 'load']);
+  assert.equal(sources[0].closed, true);
+  target.dispatchEvent(new Event('opentv:service-recovered'));
+  hide(true);
+  message(true);
+  assert.equal(sources.length, 1);
+  assert.equal(video.src, '');
+  hide(false);
+  message(true);
+  assert.equal(video.src, 'sample.mp4');
+  assert.equal(sources.length, 2);
+  assert.equal(calls.at(-1), 'play');
+  sources[1].dispatchEvent(new Event('error'));
+  assert.equal(timers.size, 1);
+  hide(true);
+  assert.equal(video.src, '');
+  assert.equal(timers.size, 0);
+  stopVideo();
+  const paused = watchBannerVideo(video, 'sample.mp4', false);
+  message(false);
+  hide(false);
+  assert.equal(video.src, '');
+  message(true);
+  assert.equal(video.src, 'sample.mp4');
+  assert.equal(calls.at(-1), 'pause');
+  assert.equal(sources.length, 3);
+  stop();
+  paused();
+  assert.equal(sources[2].closed, true);
+  assert.equal(getEventListeners(target, 'message').length, 0);
+  assert.equal(getEventListeners(document, 'visibilitychange').length, 0);
 });

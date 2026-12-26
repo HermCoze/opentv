@@ -162,7 +162,19 @@ export function createPlaySession(story: InteractiveStoryDocument, opts?: {
   return opts?.autoStart ? stepPlaySession(story, state, { type: 'start' }).state : state;
 }
 
-export function stepPlaySession(story: InteractiveStoryDocument, state: PlaySessionState, action: PlayAction): PlayStepResult {
+// Keep recent debugging history independently of permanent unlocks and visit IDs.
+// Offline simulation has its own state budget and needs the entire route for cycle detection.
+export const PLAY_HISTORY_LIMIT = 64;
+
+export function recentPlayKeys(keys: string[]) {
+  if (keys.length <= PLAY_HISTORY_LIMIT) return keys;
+  // Only action keys survive a transition. Never evict an event in the current visit.
+  let skip = keys.filter(key => key.startsWith('action:')).length - PLAY_HISTORY_LIMIT;
+  return skip > 0 ? keys.filter(key => !key.startsWith('action:') || skip-- <= 0) : keys;
+}
+
+export function stepPlaySession(story: InteractiveStoryDocument, state: PlaySessionState, action: PlayAction,
+  mode: 'playback' | 'simulation' = 'playback'): PlayStepResult {
   const unchanged = { state, changed: false, transitioned: false, newTraces: [] };
   const actionKey = 'actionKey' in action && action.actionKey ? `action:${action.actionKey}` : undefined;
   if (actionKey && state.processedEventKeys.includes(actionKey)) return unchanged;
@@ -174,8 +186,14 @@ export function stepPlaySession(story: InteractiveStoryDocument, state: PlaySess
   const processed = (key: string) => next.processedEventKeys.includes(key);
   const mark = (key: string) => { next.processedEventKeys = [...next.processedEventKeys, key]; };
   function finish(transitioned = false): PlayStepResult {
-    if (actionKey) mark(actionKey);
-    if (newTraces.length) next.trace = [...state.trace, ...newTraces];
+    if (actionKey) {
+      mark(actionKey);
+      next.processedEventKeys = recentPlayKeys(next.processedEventKeys);
+    }
+    if (newTraces.length) {
+      next.trace = state.trace.concat(newTraces);
+      if (mode === 'playback' && next.trace.length > PLAY_HISTORY_LIMIT) next.trace = next.trace.slice(-PLAY_HISTORY_LIMIT);
+    }
     return { state: next, changed: true, transitioned, newTraces };
   }
   function record(trigger: PlayTriggerKind, toNodeId: string | null, beforeVars: StoryVariableMap,
@@ -190,10 +208,16 @@ export function stepPlaySession(story: InteractiveStoryDocument, state: PlaySess
     const before = trigger === 'rewind' ? state.variables : next.variables;
     next.variables = applyEffects(effects, next.variables, story.variables);
     next.nodeSnapshots = { ...next.nodeSnapshots, [target.id]: {
-      nodeId: target.id, entryVars: { ...next.variables }, pathBeforeEntry: [...next.currentPath], enteredAtSeq: next.nextSeq,
+      nodeId: target.id, entryVars: { ...next.variables }, pathBeforeEntry: next.currentPath, enteredAtSeq: next.nextSeq,
+      ...(next.pathOffset && { pathOffset: next.pathOffset, previousChoiceNodeId: next.lastChoiceNodeId }),
     } };
     record(trigger, target.id, before, reason, triggerId, label);
-    next.currentPath = [...next.currentPath, target.id];
+    // Published paths are immutable. Snapshots share the prior array.
+    if (mode === 'playback' && next.currentPath.length >= PLAY_HISTORY_LIMIT) {
+      next.pathOffset = (next.pathOffset ?? 0) + 1;
+      next.currentPath = next.currentPath.slice(1);
+      next.currentPath.push(target.id);
+    } else next.currentPath = [...next.currentPath, target.id];
     next.currentNodeId = target.id;
     next.currentTimeMs = 0;
     next.activePromptEventId = null;
@@ -211,6 +235,7 @@ export function stepPlaySession(story: InteractiveStoryDocument, state: PlaySess
     const start = action.type === 'start';
     next.variables = buildInitialVariables(story.variables, start ? action.initialVariables ?? state.variables : undefined);
     next.currentPath = [];
+    delete next.pathOffset;
     next.lastChoiceNodeId = null;
     next.lastFeedback = null;
     next.processedEventKeys = [];
@@ -222,8 +247,11 @@ export function stepPlaySession(story: InteractiveStoryDocument, state: PlaySess
     const snapshot = state.nodeSnapshots[id];
     if (!snapshot) return unchanged;
     next.variables = { ...snapshot.entryVars };
-    next.currentPath = [...snapshot.pathBeforeEntry];
-    next.lastChoiceNodeId = next.currentPath.findLast(item => story.nodes.some(scene => scene.id === item && scene.choices.length)) ?? null;
+    next.currentPath = snapshot.pathBeforeEntry;
+    next.pathOffset = snapshot.pathOffset;
+    next.lastChoiceNodeId = snapshot.previousChoiceNodeId !== undefined
+      ? snapshot.previousChoiceNodeId
+      : next.currentPath.findLast(item => story.nodes.some(scene => scene.id === item && scene.choices.length)) ?? null;
     next.lastFeedback = null;
     next.processedEventKeys = [];
     return enter(id, 'rewind', engineCopy.rewind);
@@ -374,9 +402,31 @@ export function getSpoilerSafeTree(story: InteractiveStoryDocument, state: PlayS
     unlockedEndings: state.unlockedEndingIds.length, totalEndings: story.nodes.filter(node => node.role === 'ending').length };
 }
 
+export function compactPlaySession(state: PlaySessionState, story?: InteractiveStoryDocument): PlaySessionState {
+  const nodeSnapshots = Object.fromEntries(state.unlockedNodeIds.map(id => {
+    const snapshot = state.nodeSnapshots[id];
+    const path = snapshot.pathBeforeEntry;
+    if (path.length <= PLAY_HISTORY_LIMIT) return [id, snapshot];
+    // Old saves predate the window. Recover a choice even if it falls outside the retained suffix.
+    const previousChoiceNodeId = snapshot.previousChoiceNodeId ?? (story &&
+      path.findLast(nodeId => story.nodes.some(node => node.id === nodeId && node.choices.length)));
+    return [id, { ...snapshot, pathBeforeEntry: path.slice(-PLAY_HISTORY_LIMIT),
+      ...(previousChoiceNodeId && { previousChoiceNodeId }),
+      pathOffset: (snapshot.pathOffset ?? 0) + path.length - PLAY_HISTORY_LIMIT }];
+  }));
+  return structuredClone({
+    ...state, nodeSnapshots, trace: state.trace.slice(-PLAY_HISTORY_LIMIT),
+    processedEventKeys: recentPlayKeys(state.processedEventKeys),
+    ...(state.currentPath.length > PLAY_HISTORY_LIMIT && {
+      currentPath: state.currentPath.slice(-PLAY_HISTORY_LIMIT),
+      pathOffset: (state.pathOffset ?? 0) + state.currentPath.length - PLAY_HISTORY_LIMIT,
+    }),
+  });
+}
+
 export function serializeSave(state: PlaySessionState): InteractiveSaveSnapshot {
   return { schemaVersion: INTERACTIVE_SCHEMA_VERSION, storyId: state.storyId, storyVersion: state.storyVersion,
-    savedAt: new Date().toISOString(), session: structuredClone(state) };
+    savedAt: new Date().toISOString(), session: compactPlaySession(state) };
 }
 
 export function restoreSave(story: InteractiveStoryDocument, raw: unknown): SaveRestoreResult {
@@ -394,6 +444,7 @@ export function restoreSave(story: InteractiveStoryDocument, raw: unknown): Save
     && story.variables.every(def => typeof vars[def.id] === def.type && (def.type === 'boolean' || Number.isFinite(vars[def.id])));
   const validIds = (ids: string[]) => Array.isArray(ids) && ids.every(id => typeof id === 'string');
   const nodeIds = new Set(story.nodes.map(node => node.id));
+  const validOffset = (offset?: number) => offset === undefined || (Number.isSafeInteger(offset) && offset >= 0);
   const validSnapshots = typeof session.nodeSnapshots === 'object' && session.nodeSnapshots !== null && !Array.isArray(session.nodeSnapshots);
   const validTraces = Array.isArray(session.trace) && session.trace.every(item =>
     Boolean(item && typeof item === 'object' && !Array.isArray(item)
@@ -406,17 +457,19 @@ export function restoreSave(story: InteractiveStoryDocument, raw: unknown): Save
   if (!['title', 'playing', 'awaiting_choice', 'awaiting_qte', 'ended'].includes(session.status)
     || !Number.isFinite(session.currentTimeMs) || session.currentTimeMs < 0
     || !Number.isSafeInteger(session.nextSeq) || session.nextSeq < 1
-    || !validVariables(session.variables) || !validSnapshots || !validTraces
+    || !validOffset(session.pathOffset) || !validVariables(session.variables) || !validSnapshots || !validTraces
     || ![session.currentPath, session.unlockedNodeIds, session.unlockedEndingIds, session.processedEventKeys].every(validIds)
     || (session.status !== 'title' && (session.currentPath.at(-1) !== session.currentNodeId || !session.unlockedNodeIds.includes(session.currentNodeId)))
     || session.unlockedNodeIds.some(id => !nodeIds.has(id))
     || session.unlockedNodeIds.some(id => {
       const snapshot = session.nodeSnapshots[id];
       return snapshot?.nodeId !== id || !validVariables(snapshot.entryVars) || !validIds(snapshot.pathBeforeEntry)
+        || !validOffset(snapshot.pathOffset)
+        || (snapshot.previousChoiceNodeId != null && !nodeIds.has(snapshot.previousChoiceNodeId))
         || !Number.isSafeInteger(snapshot.enteredAtSeq);
     })) return invalid;
   try {
-    return { ok: true, session: structuredClone(session) };
+    return { ok: true, session: compactPlaySession(session, story) };
   } catch {
     return invalid;
   }

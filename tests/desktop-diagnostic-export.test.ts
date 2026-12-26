@@ -30,6 +30,8 @@ test('diagnostic export loads on demand, handles a missing chunk before promptin
   const { app, dialog } = await import(electron);
   // Root-only test runs do not install Electron. Resolve the shell under the mock above.
   const { startDiagnostics } = await import(new URL('../desktop/src/observability.ts', import.meta.url).href);
+  // macOS resolves the ShipIt log under Electron's home before loading the exporter.
+  app.getPath = () => root;
   const calls: string[] = [];
   dialog.showErrorBox = (_title: string, message: string) => calls.push(message);
   dialog.showMessageBox = async (options: { defaultId: number; cancelId: number; buttons: string[] }) => {

@@ -1206,7 +1206,7 @@ export function apply(ctx: DshClientContextLike): void {
         return;
       }
       if (store.getState().expanded) {
-        store.setExpanded(false);
+        store.toggleExpanded();
       }
       void begin(promptText, {
         ...(data.projectId ? { projectId: data.projectId } : {}),

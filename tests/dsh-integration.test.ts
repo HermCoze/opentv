@@ -360,7 +360,10 @@ describe('DSH Cordis Plugin Build (integrations/dsh/build.ts)', () => {
       ) => string;
     } | null = null;
 
+    const messages: string[] = [];
+    const frame = { contentWindow: { postMessage: (data: { type: string }) => messages.push(data.type) } };
     const fakeWindow = {
+      dispatchEvent: (event: Event) => messages.push(event.type),
       __ModuleLoader__: {
         load: ({
           id,
@@ -383,7 +386,13 @@ describe('DSH Cordis Plugin Build (integrations/dsh/build.ts)', () => {
             if (spec === 'react/jsx-runtime') {
               return {
                 Fragment: Symbol('Fragment'),
-                jsx: () => null,
+                jsx(type: string, props: { ref: { current: typeof frame }; onLoad: () => void }) {
+                  if (type === 'iframe') {
+                    props.ref.current = frame;
+                    props.onLoad();
+                  }
+                  return null;
+                },
                 jsxs: () => null,
               };
             }
@@ -407,6 +416,13 @@ describe('DSH Cordis Plugin Build (integrations/dsh/build.ts)', () => {
     evaluateClient(fakeWindow);
     assert.ok(loadedModule, 'client bundle should register exports via __ModuleLoader__');
     const clientExports = loadedModule as Record<string, any>;
+
+    for (const visible of [false, true]) {
+      clientExports.OpenTvStudioPane({ useTabInfo: () => ({ tab: { visible } }) });
+      assert.deepEqual(messages.splice(0), visible
+        ? ['opentv:visibility', 'opentv:theme', 'opentv:studio-ready']
+        : ['opentv:visibility', 'opentv:studio-ready']);
+    }
 
     // Verify buildStudioIframeUrl supports projectId, canvasId, templateId, page, clone & loopback guard.
     assert.equal(

@@ -610,3 +610,90 @@ test('P0/P1 hardening: empty choiceId rejected, conditional soft-lock flagged, p
   assert.equal(restoreSave(story, { ...validSave, session: { ...validSave.session, trace: [null] } }).ok, false);
   assert.equal(restoreSave(story, { ...validSave, session: { ...validSave.session, nodeSnapshots: [] } }).ok, false);
 });
+
+test('long playback bounds history, saves and action keys while preserving old branch rewinds', () => {
+  const { story, start } = fixture();
+  start.choices[0].targetNodeId = 'left';
+  const loop = ['left', 'right'].map((id, i) => ({
+    ...start, id, choices: [], nextNodeId: i ? 'left' : 'right',
+  }));
+  story.nodes.push(...loop);
+  let state = play(story, begin(story), end, choose('a'));
+  let firstSize = 0;
+  for (let i = 1; i <= 2000; i++) {
+    const previous = state;
+    state = play(story, state, { ...end, actionKey: String(i) });
+    assert.equal(state.nodeSnapshots[state.currentNodeId].pathBeforeEntry, previous.currentPath);
+    if (i === 1000) firstSize = Buffer.byteLength(JSON.stringify(serializeSave(state)));
+  }
+  assert.equal(state.nextSeq, 2003);
+  assert.equal(state.trace.length, 64);
+  assert.equal(state.trace.at(-1)?.seq, 2002);
+  assert.equal(state.currentPath.length, 64);
+  assert.equal(state.pathOffset, 1938);
+  assert.equal(state.processedEventKeys.length, 64);
+  rejected(story, state, { ...end, actionKey: '2000' });
+  const save = serializeSave(state);
+  assert.ok(Object.values(save.session.nodeSnapshots).every(snapshot => snapshot.pathBeforeEntry.length <= 64));
+  assert.ok(firstSize < 24 * 1024);
+  // Sequence numbers and action IDs in both windows gain a digit.
+  assert.ok(Buffer.byteLength(JSON.stringify(save)) <= firstSize + 150);
+  const restored = restoreSave(story, JSON.parse(JSON.stringify(save)));
+  assert.ok(restored.ok && restored.session);
+  const rewind = play(story, restored.session, { type: 'rewind', targetNodeId: 'right' });
+  assert.equal(rewind.currentPath.at(-1), 'right');
+  assert.equal(rewind.pathOffset, 1937);
+  assert.equal(rewind.variables.trust, 2);
+  const back = play(story, rewind, { type: 'rewind_last_choice' });
+  assert.deepEqual(back.currentPath, [start.id]);
+  assert.equal(back.variables.trust, 0);
+  assert.deepEqual(back.unlockedNodeIds, [start.id, 'left', 'right']);
+});
+
+test('rewinding past the history limit never counts locked choices as decisions', () => {
+  const { story, start } = fixture();
+  start.choices = start.choices.map(choice => ({ ...choice, condition: trustAtLeast(1), lockedMode: 'hidden' }));
+  start.nextNodeId = 'next';
+  story.nodes.push({ ...start, id: 'next', choices: [], nextNodeId: start.id });
+  let state = begin(story);
+  for (let i = 0; i < 66; i++) state = play(story, state, end);
+  const snapshot = state.nodeSnapshots.next;
+  assert.equal(snapshot.pathOffset, 1);
+  assert.equal(snapshot.previousChoiceNodeId, null);
+  const rewind = play(story, state, { type: 'rewind', targetNodeId: 'next' });
+  assert.equal(rewind.lastChoiceNodeId, null);
+  rejected(story, rewind, { type: 'rewind_last_choice' });
+});
+
+test('old unbounded saves compact on read and write, preserving current visit events', () => {
+  const story = midnight();
+  const save = serializeSave(begin(story));
+  const old = save.session;
+  old.currentPath = Array(1001).fill('platform');
+  old.nodeSnapshots.platform.pathBeforeEntry = ['platform', ...Array(999).fill('alone')];
+  old.trace = Array(1001).fill(old.trace[0]);
+  old.processedEventKeys = ['platform@1:event', ...Array.from({ length: 1000 }, (_, i) => 'action:' + i)];
+  const restored = restoreSave(story, save);
+  assert.ok(restored.ok && restored.session);
+  assert.equal(serializeSave(old).session.nodeSnapshots.platform.pathBeforeEntry.length, 64);
+  assert.equal(restored.session.nodeSnapshots.platform.previousChoiceNodeId, 'platform');
+  assert.equal(restored.session.currentPath.length, 64);
+  assert.equal(restored.session.trace.length, 64);
+  assert.equal(restored.session.nodeSnapshots.platform.pathBeforeEntry.length, 64);
+  assert.equal(restored.session.processedEventKeys.length, 65);
+  assert.equal(restored.session.processedEventKeys[0], 'platform@1:event');
+  assert.equal(old.currentPath.length, 1001);
+});
+
+test('simulation retains complete routes and cuts cycles beyond the playback window', () => {
+  const { story, start } = fixture();
+  story.nodes = Array.from({ length: 100 }, (_, i) => ({
+    ...start, id: String(i), choices: [], nextNodeId: String((i + 1) % 100),
+  }));
+  story.startNodeId = '0';
+  const search = simulateInteractiveStory(story, { enumerateAll: true, maxStatesBudget: 110 });
+  assert.equal(search.exploredStates, 100);
+  assert.equal(search.budgetExceeded, false);
+  story.nodes[99].nextNodeId = undefined;
+  assert.equal(simulateInteractiveStory(story).run?.nodeSequence.length, 100);
+});

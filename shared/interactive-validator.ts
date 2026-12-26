@@ -6,6 +6,10 @@ import type {
   StoryEdgeDiagnostic, StoryNode, ValidationIssue, ValidationIssueCode, ValidationReport,
 } from './interactive-types.ts';
 
+function simulateStep(story: InteractiveStoryDocument, state: PlaySessionState, action: PlayAction) {
+  return stepPlaySession(story, state, action, 'simulation');
+}
+
 function summarize(state: PlaySessionState): SimulatedPathSummary {
   return { nodeSequence: state.currentPath, finalVariables: state.variables, ending: state.completedEnding,
     status: state.status, trace: state.trace };
@@ -17,15 +21,15 @@ function* successors(story: InteractiveStoryDocument, node: StoryNode, initial: 
     const hotspots = node.events.filter(event => event.kind === 'hotspot' && event.triggerAtMs >= state.currentTimeMs)
       .sort((left, right) => left.triggerAtMs - right.triggerAtMs);
     for (const event of hotspots) {
-      const tick = stepPlaySession(story, state, { type: 'time_update', timeMs: event.triggerAtMs });
+      const tick = simulateStep(story, state, { type: 'time_update', timeMs: event.triggerAtMs });
       state = tick.state;
       if (tick.transitioned) { yield state; return; }
       if (state.status !== 'playing') break;
-      const click = stepPlaySession(story, state, { type: 'hotspot_click', eventId: event.id });
+      const click = simulateStep(story, state, { type: 'hotspot_click', eventId: event.id });
       if (click.changed) yield click.state;
     }
     if (state.status === 'playing') {
-      const result = stepPlaySession(story, state, { type: 'clip_end' });
+      const result = simulateStep(story, state, { type: 'clip_end' });
       state = result.state;
       if (result.transitioned) { yield state; return; }
     }
@@ -33,20 +37,20 @@ function* successors(story: InteractiveStoryDocument, node: StoryNode, initial: 
   if (state.status === 'awaiting_choice') {
     for (const { choice, enabled } of getVisibleChoices(node, state.variables)) {
       if (!enabled) continue;
-      const result = stepPlaySession(story, state, { type: 'choose', choiceId: choice.id });
+      const result = simulateStep(story, state, { type: 'choose', choiceId: choice.id });
       if (result.transitioned) yield result.state;
     }
-    const timeout = stepPlaySession(story, state, { type: 'timeout' });
+    const timeout = simulateStep(story, state, { type: 'timeout' });
     if (timeout.transitioned) yield timeout.state;
   } else if (state.status === 'awaiting_qte' && state.activePromptEventId) {
     const eventId = state.activePromptEventId;
-    const win = stepPlaySession(story, state, { type: 'qte_result', eventId, success: true });
+    const win = simulateStep(story, state, { type: 'qte_result', eventId, success: true });
     if (win.changed) yield win.state;
     // Advance retries directly to the terminal failure branch so maxRetries does not multiply state space.
     let failState = state;
     const maxAttempts = (node.events.find(e => e.id === eventId)?.qte?.maxRetries ?? 0) + 1;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      const lose = stepPlaySession(story, failState, { type: 'qte_result', eventId, success: false });
+      const lose = simulateStep(story, failState, { type: 'qte_result', eventId, success: false });
       if (!lose.changed) break;
       failState = lose.state;
       if (lose.transitioned || failState.status !== 'awaiting_qte') {
@@ -122,7 +126,7 @@ export function simulateInteractiveStory(story: InteractiveStoryDocument, reques
   let ok = state.status !== 'title';
   let budgetExceeded = exploredStates > budget;
   function advance(action: PlayAction) {
-    const result = stepPlaySession(story, state, action);
+    const result = simulateStep(story, state, action);
     if (result.transitioned && exploredStates >= budget) {
       budgetExceeded = true;
       return false;

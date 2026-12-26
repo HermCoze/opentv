@@ -235,6 +235,10 @@ export function useHostTheme(): 'dark' | 'light' {
   return theme;
 }
 
+function postVisibilityToStudioFrame(iframe: HTMLIFrameElement | null, visible: boolean, safeOrigin: string) {
+  iframe?.contentWindow?.postMessage({ type: 'opentv:visibility', source: 'opentv-dsh', visible }, safeOrigin);
+}
+
 export function postThemeToStudioFrame(
   iframe: HTMLIFrameElement | null,
   theme: 'dark' | 'light',
@@ -362,6 +366,7 @@ export function OpenTvStudioPane({
   const standaloneUrl = buildStandaloneStudioUrl(safeOrigin, effectiveLink);
 
   useEffect(() => {
+    postVisibilityToStudioFrame(iframeRef.current, visible, safeOrigin);
     if (!visible) return;
     postThemeToStudioFrame(iframeRef.current, theme, safeOrigin);
   }, [safeOrigin, theme, visible]);
@@ -417,7 +422,8 @@ export function OpenTvStudioPane({
         title={`${BRAND.displayName} Studio`}
         allow="clipboard-read; clipboard-write"
         onLoad={() => {
-          postThemeToStudioFrame(iframeRef.current, theme, safeOrigin);
+          postVisibilityToStudioFrame(iframeRef.current, visible, safeOrigin);
+          if (visible) postThemeToStudioFrame(iframeRef.current, theme, safeOrigin);
           if (typeof window !== 'undefined' && typeof Event === 'function') {
             window.dispatchEvent(new Event('opentv:studio-ready'));
           }
