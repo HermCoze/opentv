@@ -19,6 +19,7 @@ import { CanvasSubBar } from '../components/chrome/CanvasSubBar';
 import { LazyBoundary, RouteLoadingFallback } from '../components/common/RouteBoundary';
 import { LazyStyle } from '../components/common/LazyStyle';
 import workspacePanelsCss from '../components/canvas/workspace-panels.css?inline';
+import canvasSelectionCss from '../components/canvas/canvas-selection.css?inline';
 import { LeftToolRail } from '../components/drawers/LeftToolRail';
 import { buildWorkspacePath, parseWorkspacePath } from '../router/paths';
 import { trackUiClick } from '../tracking/tracert';
@@ -519,6 +520,7 @@ export function WorkspaceLayout() {
   return (
     <>
       <LazyStyle id="workspace-panels" css={workspacePanelsCss} />
+      <LazyStyle id="canvas-selection" css={canvasSelectionCss} />
       {checkingDraft && <DraftNoticeTimer />}
       {viewMode !== 'interactive' && <CanvasSubBar hostChrome={hostChrome} inert={checkingDraft} />}
       <div

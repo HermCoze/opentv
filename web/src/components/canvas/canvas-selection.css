@@ -1,0 +1,93 @@
+/* High-contrast light/dark node selection rings and themed React Flow marquee boxes. */
+.otv-flow-wrap.otv-space-panning .react-flow__nodesselection-rect {
+  cursor: grab;
+  pointer-events: none;
+}
+
+.otv-flow-wrap .react-flow__selection {
+  background: var(--otv-selection-bg);
+  border: 1.5px solid var(--otv-selection-border);
+  border-radius: var(--otv-radius-sm);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--otv-node-selected) 10%, transparent);
+  cursor: crosshair;
+}
+
+.otv-flow-wrap .react-flow__nodesselection-rect {
+  background: var(--otv-nodesselection-bg);
+  border: 1.5px dashed var(--otv-nodesselection-border);
+  border-radius: var(--otv-radius-lg);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--otv-node-selected) 8%, transparent);
+  cursor: grab;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.otv-flow-wrap .react-flow__nodesselection-rect:hover {
+  border-color: var(--otv-node-selected);
+}
+
+.otv-flow-wrap .react-flow__nodesselection-rect:active {
+  cursor: grabbing;
+}
+
+.otv-node.selected .otv-node-eyebrow-icon {
+  color: var(--otv-node-selected);
+}
+
+.otv-node.selected .otv-node-eyebrow-title {
+  color: var(--otv-text-1);
+  font-weight: 600;
+}
+
+.otv-flow-wrap .otv-node .otv-node-surface {
+  outline: 2px solid transparent;
+  outline-offset: -1px;
+  transition:
+    border-color 140ms ease,
+    outline-color 140ms ease,
+    box-shadow 180ms ease,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.otv-node.selected .otv-node-surface {
+  border-color: var(--otv-node-selected);
+  outline: 2px solid var(--otv-node-selected);
+  outline-offset: -1px;
+  box-shadow:
+    0 0 0 4px var(--otv-node-selected-ring),
+    var(--otv-shadow-md);
+}
+
+.otv-node.selected.running .otv-node-surface {
+  border-color: var(--otv-cyan);
+  outline: 2px solid var(--otv-node-selected);
+  outline-offset: 1px;
+  box-shadow:
+    0 0 0 1px var(--otv-cyan),
+    0 0 0 5px var(--otv-node-selected-ring),
+    var(--otv-shadow-md);
+}
+
+.otv-node.selected.queued .otv-node-surface {
+  border-color: var(--otv-node-selected);
+  outline: 2px solid var(--otv-node-selected);
+  outline-offset: 1px;
+  box-shadow:
+    0 0 0 4px var(--otv-node-selected-ring),
+    var(--otv-shadow-sm);
+}
+
+.otv-node.selected.error .otv-node-surface {
+  border-color: var(--otv-danger);
+  outline: 2px solid var(--otv-node-selected);
+  outline-offset: 1px;
+  box-shadow:
+    0 0 0 4px var(--otv-node-selected-ring),
+    var(--otv-shadow-md);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .otv-flow-wrap .react-flow__nodesselection-rect,
+  .otv-flow-wrap .otv-node .otv-node-surface {
+    transition-duration: 0ms;
+  }
+}

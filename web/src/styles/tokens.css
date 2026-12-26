@@ -229,7 +229,12 @@
   /* Borders, edges, focus & scrollbars */
   --otv-border: var(--od-border);
   --otv-border-subtle: color-mix(in srgb, var(--od-border) 55%, transparent);
-  --otv-node-selected: color-mix(in srgb, var(--od-strong) 88%, var(--od-bg));
+  --otv-node-selected: color-mix(in srgb, var(--od-focus) 86%, var(--od-strong));
+  --otv-node-selected-ring: color-mix(in srgb, var(--od-focus) 24%, transparent);
+  --otv-selection-bg: color-mix(in srgb, var(--od-focus) 10%, transparent);
+  --otv-selection-border: color-mix(in srgb, var(--od-focus) 74%, var(--od-strong));
+  --otv-nodesselection-bg: color-mix(in srgb, var(--od-focus) 4%, transparent);
+  --otv-nodesselection-border: color-mix(in srgb, var(--od-focus) 62%, var(--od-strong));
   --otv-edge-stroke: var(--od-border-strong);
   --otv-focus: var(--od-focus);
   --otv-scrollbar-thumb: color-mix(in srgb, var(--od-border-strong) 55%, transparent);
@@ -395,6 +400,12 @@
   --otv-border-subtle: color-mix(in srgb, var(--od-neutral-n0) 7%, var(--od-bg));
   --otv-dot-color: color-mix(in srgb, var(--od-border) 42%, transparent);
   --otv-description: var(--od-placeholder);
+  --otv-node-selected: color-mix(in srgb, var(--od-focus) 86%, var(--od-strong));
+  --otv-node-selected-ring: color-mix(in srgb, var(--od-focus) 30%, transparent);
+  --otv-selection-bg: color-mix(in srgb, var(--od-focus) 14%, transparent);
+  --otv-selection-border: color-mix(in srgb, var(--od-focus) 78%, var(--od-strong));
+  --otv-nodesselection-bg: color-mix(in srgb, var(--od-focus) 6%, transparent);
+  --otv-nodesselection-border: color-mix(in srgb, var(--od-focus) 64%, var(--od-strong));
 
   --otv-glass-card-bg:
     radial-gradient(
