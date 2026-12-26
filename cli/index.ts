@@ -40,6 +40,7 @@ function formatHumanSummary(payload: Record<string, unknown>): string {
   const lines: string[] = [];
   if (typeof payload.studioUrl === 'string') lines.push(`Canvas: ${payload.studioUrl}`);
   if (typeof payload.projectId === 'string') lines.push(`Project: ${payload.projectId}`);
+  if (typeof payload.projectsDir === 'string') lines.push(`Library: ${payload.projectsDir}`);
   if (typeof payload.canvasId === 'string') lines.push(`Canvas ID: ${payload.canvasId}`);
   if (typeof payload.nodeId === 'string') lines.push(`Node: ${payload.nodeId}`);
   if (typeof payload.absolutePath === 'string') lines.push(`Output: ${payload.absolutePath}`);
@@ -52,13 +53,18 @@ function formatHumanSummary(payload: Record<string, unknown>): string {
   return lines.join('\n');
 }
 
+function offlineCommand(parsed: ParsedArgv) {
+  const [cmd, sub] = parsed.positionals;
+  return getBoolFlag(parsed, 'schema') ||
+    (['image', 'video', 'audio'].includes(cmd) && getBoolFlag(parsed, 'dry-run')) ||
+    (cmd === 'tool' && (sub === 'list' || sub === 'schema')) ||
+    (cmd === 'skills' && (!sub || sub === 'list'));
+}
+
 // Only register commands that write a local output after a tool call.
-// Schema inspection and generation previews never need a writable library.
 function localWriteTarget(parsed: ParsedArgv, cwd: string) {
-  if (getBoolFlag(parsed, 'schema', false)) return;
   const [cmd, sub] = parsed.positionals;
   if (['image', 'video', 'audio'].includes(cmd)) {
-    if (getBoolFlag(parsed, 'dry-run', false)) return;
     const output = getStringFlag(parsed, 'out', 'output');
     return output ? { path: path.resolve(cwd, output) } : undefined;
   }
@@ -107,10 +113,12 @@ export async function runCli(
     const serverUrl = options.serverUrl || getStringFlag(parsed, 'server-url');
     const directory = getStringFlag(parsed, 'projects-dir');
     const projectsRoot = options.projectsRoot ?? (directory?.trim() ? path.resolve(cwd, directory) : undefined);
-    const output = localWriteTarget(parsed, cwd);
+    const offline = offlineCommand(parsed);
+    const output = offline ? undefined : localWriteTarget(parsed, cwd);
     const target = output?.path;
     const client = await CliClient.connect({
-      forceLocal,
+      forceLocal: forceLocal || offline,
+      previewOnly: parsed.positionals[0] === 'open' && env.OPENTV_HOST === 'dsh',
       serverUrl,
       projectsRoot,
       configPath: options.configPath,
@@ -121,9 +129,10 @@ export async function runCli(
       let binding: BindingTarget | undefined = output?.binding;
       let writer: LibraryWriter | undefined;
       if (target) {
-        const serverDir = client.localProjectsDir;
+        const serverDir = client.mode === 'http' ? client.localProjectsDir : undefined;
         const reported = serverDir && isLibraryPath(serverDir, target);
         const location = requireProjectsLocation(env, { projectsRoot: reported ? serverDir : projectsRoot });
+        client.checkLocalLibrary(location.dir);
         const localLibrary = reported || isLibraryPath(location.dir, target);
         binding?.assertCurrent?.();
         if (binding && !localLibrary && client.origin && !isStudioEndpoint(client.origin + '/mcp')) {

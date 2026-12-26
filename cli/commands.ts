@@ -105,7 +105,7 @@ export function renderMainHelp(): string {
     '  --human                         Output concise human-readable text',
     '  --schema                        Print underlying tool JSON schema and exit',
     '  --projects-dir <dir>            Use this projects directory for the command',
-    '  --local                         Bypass live Studio HTTP and execute locally',
+    '  --local                         Use the local library even with --server-url or OPENTV_SERVER_URL',
     '  -h, --help                      Show help',
     '  -v, --version                   Show version',
   ].join('\n');
@@ -804,17 +804,17 @@ export async function dispatchCommand(
         return await clearProjectBinding(rt.binding);
       }
       if (sub === 'export') {
-        const explicitProject = rest[0]?.trim();
         const ctx = await resolveProjectCanvas(parsed, rt.cwd, {
           required: true,
-          explicitProjectId: explicitProject,
+          explicitProjectId: rest[0]?.trim(),
           env: rt.env,
         });
         const outputPath = getStringFlag(parsed, 'output', 'out');
-        return await rt.client.callTool('opentv_export_project', {
+        const archive = await rt.client.callTool('opentv_export_project', {
           projectId: ctx.projectId,
           ...(outputPath ? { outputPath: path.resolve(rt.cwd, outputPath) } : {}),
         });
+        return { ...archive, projectsDir: rt.client.projectsDir };
       }
       if (sub === 'import') {
         const zipPath = rest[0]?.trim();

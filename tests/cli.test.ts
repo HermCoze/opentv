@@ -1123,7 +1123,7 @@ describe('OpenDesign TV CLI (opentv)', () => {
     const mcpServer = createHttpServer((req, res) => {
       if (req.url === '/api/health') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true }));
+        res.end(JSON.stringify({ ok: true, version: '0.1.13', ffmpegAvailable: false, ffprobeAvailable: false }));
         return;
       }
       if (req.url === '/mcp' && req.method === 'POST') {

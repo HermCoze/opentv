@@ -419,8 +419,9 @@ test('OPEND-7137 Studio shows a creation receipt and previews only text, preserv
     assert.match(await page.$eval('[data-testid="agent-canvas-scope"]', item => item.textContent), /仅修改画布/);
     await page.click('button[data-composer-mode="auto"]');
     assert.match(await answerAppConfirmation(page, 'cancel'), /生成媒体/);
-    assert.match(await page.$eval('[data-testid="agent-canvas-scope"]', item => item.textContent), /仅修改画布/);
-    await page.click('.otv-composer-settings-btn');
+    // The confirmation dismisses the settings popover. Read the persistent composer instead.
+    await page.waitForSelector('[data-testid="agent-canvas-scope"]', { hidden: true });
+    assert.equal(await page.$eval('.otv-agent-composer-box', item => item.getAttribute('data-composer-mode')), 'canvas-only');
     await page.click('[data-testid="preview-task"]');
     assert.equal(await draft(), '');
     assert.equal(await page.$eval('.otv-agent-task-preview', item => item.textContent), '调整镜头');

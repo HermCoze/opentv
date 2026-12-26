@@ -269,13 +269,15 @@ test('CLI checks the published instance at discovery and before sending credenti
   const home = await mkdtemp(path.join(tmpdir(), 'studio-cli-'));
   const env = { OPENTV_HOME: home };
   let instance = 'original';
+  const health = { ok: true, pid: process.pid, version: '0.1.13', service: 'image-resizer' as string | undefined };
   const unexpected: string[] = [];
   const server = createServer((request, response) => {
     if (request.headers.authorization || request.headers['x-opentv-token'] || request.url !== '/api/health') {
       unexpected.push(request.url ?? '');
     }
     response.setHeader('X-OpenTV-Instance', instance);
-    response.end(JSON.stringify({ ok: true, pid: process.pid, account: {} }));
+    response.setHeader('X-OpenTV-Auth', 'required');
+    response.end(JSON.stringify(health));
   });
   server.listen(0, '127.0.0.1');
   t.after(async () => { server.close(); await rm(home, { recursive: true, force: true }); });
@@ -288,6 +290,9 @@ test('CLI checks the published instance at discovery and before sending credenti
     managedBy: 'desktop-sidecar', desktop: { instance, profile: 'profile' }, apiToken: 'rest', mcpToken: 'mcp',
   };
   await writeFile(path.join(home, 'runtime.json'), JSON.stringify(runtime));
+  assert.equal(await detectLiveRuntime({ env }), null);
+  assert.equal(await detectLiveRuntime({ env, serverUrl: origin }), null);
+  health.service = undefined;
   const cli = await CliClient.connect({ env });
   assert.equal(cli.mode, 'http');
   instance = 'replacement';
@@ -339,7 +344,7 @@ test('CLI web fallback bypasses proxies and declines protected desktop health re
   let protectedApi = true;
   const server = createServer((_request, response) => {
     if (protectedApi) response.setHeader('X-OpenTV-Auth', 'required');
-    response.end('ok');
+    response.end(JSON.stringify({ ok: true, version: '0.1.13', projectsDir: home, ffmpegAvailable: false, ffprobeAvailable: false }));
   });
   const mock = t.mock.method(childProcess, 'spawn', () => ({ on() {}, unref() {} }));
   syncBuiltinESMExports();
