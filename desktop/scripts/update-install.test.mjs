@@ -274,7 +274,12 @@ export function installTests({ nsisFixture, readyFixture, readyOffer, tick, desk
     const first = updates.prepareInstall();
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(requests, 1);
+    let settled = false;
+    first.then(() => { settled = true; });
     t.mock.timers.tick(3000);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(settled, false);
+    t.mock.timers.tick(7000);
     assert.equal((await first).status, 'offline');
     assert.equal(updates.staged.target, '1.2.3');
     const retry = updates.prepareInstall();
@@ -1050,7 +1055,7 @@ test('a late response must not clear a newer feed check before installation', as
   await updates.check('startup');
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const timed = updates.prepareInstall();
-  t.mock.timers.tick(3000);
+  t.mock.timers.tick(10_000);
   assert.equal((await timed).status, 'offline');
   const manual = updates.check('manual');
   await new Promise(resolve => setImmediate(resolve));

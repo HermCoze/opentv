@@ -1,9 +1,55 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
+import { createDesktopUpdates } from '../src/updates.ts';
 
 export function testUpdateCache(nsisFixture) {
+  test('feed checks flush stale netSession connections before checking and fail open on reset errors', async () => {
+    const calls = [];
+    let failReset = false;
+    const updater = Object.assign(new EventEmitter(), {
+      netSession: {
+        async closeAllConnections() {
+          calls.push('close');
+          if (failReset) throw new Error('session disposed');
+        },
+      },
+      async checkForUpdates() {
+        calls.push('check');
+        return { isUpdateAvailable: false };
+      },
+    });
+    const updates = createDesktopUpdates({
+      platform: 'darwin', env: {}, packaged: true,
+      signed: async () => true, load: async () => updater,
+      notify: async notice => { calls.push(notice); },
+    });
+    await updates.check('startup');
+    failReset = true;
+    await updates.check('manual');
+    assert.deepEqual(calls, ['close', 'check', 'close', 'check', 'current']);
+
+    const throwingCalls = [];
+    const throwingUpdater = Object.assign(new EventEmitter(), {
+      async checkForUpdates() {
+        throwingCalls.push('check');
+        return { isUpdateAvailable: false };
+      },
+    });
+    Object.defineProperty(throwingUpdater, 'netSession', {
+      get() { throw new Error('no electron session'); },
+    });
+    const fallbackUpdates = createDesktopUpdates({
+      platform: 'win32', env: {}, packaged: true,
+      load: async () => throwingUpdater,
+      notify: async notice => { throwingCalls.push(notice); },
+    });
+    await fallbackUpdates.check('manual');
+    assert.deepEqual(throwingCalls, ['check', 'current']);
+  });
+
   test('cache cleanup and update checks exclude each other and preserve the staged installer', async t => {
     const { updates, checks } = await nsisFixture(t);
     assert.equal(updates.canCleanCache(), true);

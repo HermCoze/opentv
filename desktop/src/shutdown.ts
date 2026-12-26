@@ -31,7 +31,9 @@ export function failure(error?: unknown) {
 }
 
 export type Updater = Pick<AppUpdater, 'logger' | 'allowDowngrade' | 'autoDownload' | 'autoInstallOnAppQuit' | 'disableWebInstaller' |
-  'allowPrerelease' | 'isUpdateSupported' | 'setFeedURL' | 'once' | 'on' | 'checkForUpdates' | 'quitAndInstall'>;
+  'allowPrerelease' | 'isUpdateSupported' | 'setFeedURL' | 'once' | 'on' | 'checkForUpdates' | 'quitAndInstall'> & {
+  readonly netSession?: { closeAllConnections?: () => Promise<void> };
+};
 
 export function busyCode(error: unknown) {
   const code = (error as NodeJS.ErrnoException | null)?.code;

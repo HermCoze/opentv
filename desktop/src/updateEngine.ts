@@ -8,6 +8,9 @@ import type { UpdateTrigger } from './updateTracking.ts';
 import { manualInstaller, requiresUpdate } from './updateFeed.ts';
 import { failure, updateErrorCategory, type InstallPreparation, type QuitGuard, type UpdateNotice, type UpdateOptions, type Reminder, type Updater } from './updates.ts';
 
+const RESTART_VERIFY_TIMEOUT_MS = 10_000;
+const QUIT_VERIFY_TIMEOUT_MS = 3_000;
+
 const installMessages = Object.fromEntries(Object.entries(templates).map(([locale, { title, detail }]) => [
   locale, { title: title.replace('{app}', BRAND.displayName), detail: detail.replace('{app}', BRAND.displayName) },
 ]));
@@ -99,12 +102,29 @@ export function createUpdateEngine({
     changed?.();
   }
 
+  // Flush idle sockets on the isolated electron-updater partition before each
+  // feed check so half-open HTTP/2 connections dropped by upstream/proxy idle
+  // timeouts do not stall for Chromium's ~10s PING liveness window.
+  function resetUpdaterConnections(client: Updater): Promise<void> | undefined {
+    try {
+      const session = client.netSession;
+      if (typeof session?.closeAllConnections !== 'function') return;
+      return Promise.resolve(session.closeAllConnections()).catch(error => {
+        logger?.warn?.(`reset_updater_connections_failed: ${error instanceof Error ? error.message : String(error)}`);
+      });
+    } catch (error) {
+      logger?.debug?.(`updater_net_session_unavailable: ${error instanceof Error ? error.message : String(error)}`);
+      return;
+    }
+  }
+
   // electron-updater coalesces in-flight checks. A timed-out response must
   // never authorize an install requested later. Wait within the same deadline
   // for the old request to settle, then ask for fresh metadata.
   let checking: Promise<void> | undefined;
   function readFeed(client: Updater) {
-    const request = client.checkForUpdates();
+    const reset = resetUpdaterConnections(client);
+    const request = reset ? reset.then(() => client.checkForUpdates()) : client.checkForUpdates();
     const clear = () => { if (checking === next) checking = undefined; };
     const next = request.then(clear, clear);
     checking = next;
@@ -130,12 +150,13 @@ export function createUpdateEngine({
       ready.autoDownload = false;
       ready.allowDowngrade = false;
       if (!downloaded) return { status: 'withdrawn' };
+      const timeoutMs = mode === 'restart' ? RESTART_VERIFY_TIMEOUT_MS : QUIT_VERIFY_TIMEOUT_MS;
       const fresh = await Promise.race([
         (async () => {
           if (checking) await checking;
           return offline ? null : readFeed(ready);
         })(),
-        new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 3000).unref(); }),
+        new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), timeoutMs).unref(); }),
       ]);
       if (!fresh) {
         offline = true;
