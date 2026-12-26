@@ -237,6 +237,7 @@ export function desktopRecovery(options: {
 
   return {
     start: service.start,
+    restore: service.restore,
     open,
     stop: service.stop,
     reload: () => view?.reload(),

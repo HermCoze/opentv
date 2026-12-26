@@ -1,7 +1,7 @@
 import timers from 'node:timers/promises';
 import type { DesktopSidecarManager } from './sidecar.ts';
 
-type Manager = Pick<DesktopSidecarManager, 'start' | 'stop' | 'onUnexpectedExit' | 'healthy' | 'isRunning'>;
+type Manager = { readonly intentionalStop?: boolean } & Pick<DesktopSidecarManager, 'start' | 'stop' | 'onUnexpectedExit' | 'healthy' | 'isRunning'>;
 type Started = Awaited<ReturnType<Manager['start']>>;
 
 export function superviseSidecar(manager: Manager, events: {
@@ -22,7 +22,7 @@ export function superviseSidecar(manager: Manager, events: {
       const healthy = await manager.healthy();
       // A late response from a dead child must not affect its replacement.
       if (current !== owner) return;
-      misses = healthy ? 0 : misses + 1;
+      misses = healthy || manager.intentionalStop ? 0 : misses + 1;
       if (misses >= 3) recover('health');
       else scheduleProbe(owner);
     }, 15_000);
@@ -100,6 +100,17 @@ export function superviseSidecar(manager: Manager, events: {
       attempts = [];
       pending = launch('retry');
       return pending;
+    },
+    async restore() {
+      if (shutdown.signal.aborted) return;
+      clearTimeout(timer);
+      current = undefined;
+      pending = launch('retry');
+      const started = await pending;
+      if (!started) throw new Error('Service restore failed');
+      // Let the original save guard release before a port change can
+      // require a guarded reload of the existing renderer.
+      setImmediate(() => { if (current === started) events.recovered(started.appUrl); });
     },
     async stop() {
       shutdown.abort();

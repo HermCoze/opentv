@@ -1,6 +1,6 @@
 import { isUiUrl } from './window-security.ts';
 import type { Updater } from './updates.ts';
-import { viewPaths, findActivation, type Activation } from './activation.ts';
+import { viewPaths, findActivation, relaunchArgs, type Activation } from './activation.ts';
 import { lstatSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 
@@ -33,6 +33,11 @@ export function save(profile: string, target: string, route: string | Activation
     return false;
   }
   return true;
+}
+
+export function restartArgs(profile: string, version: string, args: string[], pending: Activation[]) {
+  if (pending.length && !save(profile, version, pending)) throw new Error('Cannot preserve pending opens');
+  return relaunchArgs(args);
 }
 
 export function saveRestart(profile: string, target: string, pending: Activation[], win: Electron.BrowserWindow | null, origin: string | null) {

@@ -9,7 +9,7 @@
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
     "resolveJsonModule": true,
-    "lib": ["ES2024", "DOM"],
+    "lib": ["ES2024", "DOM", "DOM.AsyncIterable"],
     "types": ["node"],
     "paths": {
       "electron": [

@@ -279,3 +279,13 @@ test('missing flush hook guards workspaces but allows the home page to close', a
     assert.equal(f.closed(), pathname === '/' ? 1 : 0);
   }
 });
+
+test('switching distinguishes an unavailable editor from a rejected save', async () => {
+  const f = leaveFixture(async () => false, async () => assert.fail('No discard prompt'));
+  let available = false;
+  const leave = guardCanvasLeave(f.win, () => false, async () => false, { canFlush: () => available });
+  const run = () => leave('switch', () => assert.fail('Must not switch'));
+  await assert.rejects(run(), { problem: 'busy' });
+  available = true;
+  await run();
+});

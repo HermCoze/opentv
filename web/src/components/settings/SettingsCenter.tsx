@@ -1,3 +1,4 @@
+import { LibrarySettings } from './LibrarySettings';
 import { LoginButton } from '../common/LoginButton';
 import { mcpConfigPreview } from '../../utils/mcpConfigPreview';
 import { OPENTV_GITHUB_REPOSITORY } from '../../utils/githubRepository';
@@ -1409,14 +1410,7 @@ export function SettingsCenter() {
                 </Button>
               </div>
 
-              {health?.projectsDir && (
-                <div className="otv-sc-row">
-                  <div className="otv-sc-row-info">
-                    <div className="otv-sc-row-label">{isZh ? '本地项目目录' : 'Local projects directory'}</div>
-                    <div className="otv-sc-row-desc" style={{ fontFamily: 'var(--otv-font-mono)' }}>{health.projectsDir}</div>
-                  </div>
-                </div>
-              )}
+              <LibrarySettings mode="privacy" />
               {health && (
                 <>
                   <div className="otv-sc-row">

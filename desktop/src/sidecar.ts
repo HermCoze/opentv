@@ -129,6 +129,7 @@ function resolveDesktopAppBundlePath(
 }
 
 export class DesktopSidecarManager {
+  confirmLibrary?: () => Promise<void>;
   private readonly projectsRevision?: number;
   private readonly projectsSource: ProjectsLocation['source'];
   private readonly diagnostics?: SidecarDiagnostics;
@@ -227,6 +228,8 @@ export class DesktopSidecarManager {
     return Boolean(this.child && this.child.exitCode === null && this.child.signalCode === null && !this.stopping);
   }
 
+  get intentionalStop() { return this.stopping; }
+
   async healthy() {
     if (!this.isRunning()) return false;
     const { origin, child } = this;
@@ -251,7 +254,7 @@ export class DesktopSidecarManager {
     this.stopping = false;
     const devUrl = process.env.OPENTV_DESKTOP_DEV_URL?.trim();
     const devApi = process.env.OPENTV_DESKTOP_API_URL?.trim();
-    if (!this.packaged && !desktopEnvironment?.candidate && devUrl && devApi) {
+    if (!this.confirmLibrary && !this.packaged && !desktopEnvironment?.candidate && devUrl && devApi) {
       this._appUrl = devUrl;
       this._origin = devApi;
       const { waitForDevServer } = await import('./sidecar-network.ts');
@@ -411,7 +414,16 @@ export class DesktopSidecarManager {
     });
 
     try {
-      const result = await waitForSidecar(child, port ? 'http://127.0.0.1:' + port : '', this.packaged ? 90_000 : 45_000, signal);
+      let origin = port ? 'http://127.0.0.1:' + port : '';
+      const timeout = this.packaged ? 90_000 : 45_000;
+      if (this.confirmLibrary) {
+        origin = (await waitForSidecar(child, origin, timeout, signal, 'opentv:library-ready')).url;
+        if (this.child !== child || !this.isRunning()) throw new Error('Library service exited');
+        await this.confirmLibrary();
+        this.confirmLibrary = undefined;
+        child.send('opentv:library-confirmed');
+      }
+      const result = await waitForSidecar(child, origin, timeout, signal);
       if (this.child !== child || !this.isRunning()) throw sidecarFailure('cancelled', new Error('Sidecar startup cancelled'));
       this._origin = this._appUrl = result.url;
       this.sessionToken = result.apiToken;

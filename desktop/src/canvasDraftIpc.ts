@@ -4,13 +4,13 @@ import { desktopDrafts } from './canvasDrafts.ts';
 
 type Run = (request: DraftRequest) => DraftResponse;
 
-export function createDraftHandler(profile: string, environment: string, app: Electron.App) {
+export function createDraftHandler(profile: string, environment: string, app: Electron.App, location?: import('../../server/projects/location.ts').ProjectsLocation) {
   let store: ReturnType<typeof desktopDrafts> | undefined;
   return trackDrafts(request => {
     // A navigation can invalidate the request during import. Open the file
     // only after draftHandler has checked the document again.
     if (!store) {
-      store = desktopDrafts(profile, environment);
+      store = desktopDrafts(profile, environment, location);
       // Only quit is final. A cancelled restart still needs this connection.
       app.once('quit', store.close);
     }

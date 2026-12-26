@@ -15,7 +15,7 @@ export function parseLink(raw: string, candidate: boolean): Activation | undefin
 export function findActivation(args: string[], candidate: boolean, cwd = process.cwd()): Activation | undefined {
   for (const arg of args) {
     if (arg.startsWith('-')) continue;
-    if (/^[a-z][a-z0-9+.-]+:/i.test(arg)) return parseLink(arg, candidate);
+    if (!path.isAbsolute(arg) && /^[a-z][a-z0-9+.-]+:/i.test(arg)) return parseLink(arg, candidate);
     if (!/\.(?:odtv|opendesign-tv\.zip|opentv\.zip)$/i.test(arg)) continue;
     const file = path.resolve(cwd, arg);
     try {
@@ -76,4 +76,19 @@ export function desktopTargetRoute(target: DesktopOpenTarget): string {
     return target.canvasId ? `${base}/${encodeURIComponent(target.canvasId)}` : base;
   }
   return target.view && Object.hasOwn(viewPaths, target.view) ? viewPaths[target.view] : '/';
+}
+
+// Electron inherits argv by default. Keep the development entry and unrelated
+// switches, even if the originally opened archive has since been moved.
+export function relaunchArgs(args: readonly string[]) {
+  const keep: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (/^--open-(project|canvas|view)(=|$)/.test(arg)) {
+      if (!arg.includes('=')) i++;
+    } else if (!/^opendesign-tv(-candidate)?:/i.test(arg) && !/\.(odtv|opendesign-tv\.zip|opentv\.zip)$/i.test(arg)) {
+      keep.push(arg);
+    }
+  }
+  return keep;
 }

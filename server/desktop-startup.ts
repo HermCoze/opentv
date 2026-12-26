@@ -100,7 +100,29 @@ export function serverLibrary(store: ProjectStore) {
   };
   return {
     guard,
-    open() { registration ??= library?.enter(); },
+    open() {
+      if (!library?.location.pendingList) registration ??= library?.enter();
+    },
+    async confirm(url: string) {
+      if (!library?.location.pendingList || registration) return;
+      await confirmDesktopLibrary(url);
+      registration = library.enter();
+    },
     close() { registration?.close(); registration = undefined; },
   };
+}
+
+// Bind first, but start no project maintenance or writers until the parent
+// validates this listener and commits the exact pending revision.
+function confirmDesktopLibrary(url: string) {
+  return new Promise<void>((resolve, reject) => {
+    function finish(message: unknown) {
+      if (message !== 'opentv:library-confirmed') return;
+      process.off('message', finish);
+      resolve();
+    }
+    if (!process.connected || !process.send) return reject(new Error('Desktop parent unavailable'));
+    process.on('message', finish);
+    process.send({ type: 'opentv:library-ready', url }, error => { if (error) reject(error); });
+  });
 }

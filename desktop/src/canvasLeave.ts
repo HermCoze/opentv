@@ -74,14 +74,21 @@ export function guardCanvasLeave(
     }
   }
 
-  async function afterCanvasSave(action: 'close' | 'reload' | 'quit', proceed: () => void | Promise<void | false>) {
+  async function afterCanvasSave(action: 'close' | 'reload' | 'quit' | 'switch', proceed: () => void | Promise<void | false>) {
     if (checking || closing || shuttingDown() || win.isDestroyed()) return;
     checking = true;
     try {
       // There is nothing to flush before the first load or after a renderer crash.
-      const saved = !canFlush() || await evaluate(
+      const available = canFlush();
+      const saved = !available || await evaluate(
         `typeof window.flushCanvasSaves === 'function' ? window.flushCanvasSaves() :
           !location.pathname.match(/^[/]projects[/][^/]+[/](canvas|storyboard|interactive)([/]|$)/i) && ${!editors.get(win)?.removals.size}`, 7500);
+      if (action === 'switch') {
+        // This path never offers to discard or keep a pending edit.
+        if (!available || !canFlush() || win.isDestroyed()) throw Object.assign(new Error('Editor unavailable'), { problem: 'busy' });
+        if (saved === true) await proceed();
+        return;
+      }
       const unresponsive = saved === undefined;
       if (win.isDestroyed()) return;
       if (!saved && canFlush()) {

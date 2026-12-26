@@ -1,3 +1,4 @@
+import { libraryCommand, type LibraryAction } from '../../shared/library-contract.ts';
 import { BRAND } from '../../shared/brand.ts';
 import { storageGroups, type StorageAction, type StorageGroup } from '../../shared/storage-contract.ts';
 import { isAutomatedUserAgent } from '../../shared/tracking-guards.ts';
@@ -41,6 +42,7 @@ interface Preload {
   insetLeft?: number;
   canvasDrafts?: import('../../shared/canvas-drafts.ts').DesktopDrafts;
   pageZoom?: () => number;
+  library?: { manage: LibraryAction };
   storage?: StorageAction;
   selectFolder?: SelectFolder;
   saveMedia?: (source: string, title: string) => Promise<string | null | false>;
@@ -98,6 +100,7 @@ export const projectShortcuts = 'opentv.projectShortcuts@1';
 export const apiEnvironment = 'opentv.apiEnvironment@1';
 export const diagnostics = 'opentv.diagnostics@1';
 export const appUpdates = 'opentv.updates@1';
+export const library = 'opentv.library@1';
 export const storage = 'opentv.storage@1';
 export const trackingContext = 'opentv.trackingContext@1';
 export const appInfo = 'opentv.appInfo@1';
@@ -188,6 +191,11 @@ export function createStandaloneHost(win?: HostWindow): ProductHost {
       export: async ({ client }) => hostOk(await exportDiagnostics(client)),
       error: async ({ reason, fault }) => hostOk(await rendererError(reason, fault)),
     },
+  });
+  const manageLibrary = desktop?.library?.manage;
+  if (manageLibrary) providers.push({
+    id: library,
+    methods: { manage: async value => libraryCommand(value) ? hostOk(await manageLibrary(value)) : invalid },
   });
   const manageStorage = desktop?.storage;
   if (manageStorage) {

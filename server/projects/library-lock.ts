@@ -1,6 +1,6 @@
 import { inLibrary } from './library-scope.ts';
 import { createHash } from 'node:crypto';
-import { lstatSync, mkdirSync, realpathSync, statSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -32,10 +32,10 @@ export function identifyLibrary(dir: string) {
 
 type Root = ReturnType<typeof identifyLibrary>;
 
-export function verifyLibrary(location: ProjectsLocation) {
+export function verifyLibrary(location: ProjectsLocation, inspectPending = false) {
   const { source, dir, configPath, revision, activeId } = location;
   if (source === 'default' || source === 'config') {
-    const saved = readPreference(configPath);
+    const saved = readPreference(configPath, inspectPending);
     if (source === 'default' ? saved : !saved?.ok || !sameProjectRoot(saved.dir, dir) ||
         revision !== saved.revision || activeId !== saved.activeId || location.volumeId !== saved.volumeId) throw new LibraryError('library_stale');
     if (saved?.ok) {
@@ -60,6 +60,30 @@ function sameIdentity(a: Root, b: Root) {
 
 function key(root: Root) {
   return createHash('sha256').update(root.volumeId + ':' + root.id).digest('hex');
+}
+
+// Publish the preference address under the same per-user gates as writers.
+// A crash needs no cleanup: only a still-pending preference for this identity
+// closes admission, even to a tool using a different profile or explicit path.
+function reservation(id: string) {
+  return path.join(os.homedir(), '.opentv-library-locks', id + '.pending');
+}
+
+export function reservationPath(root: Root) {
+  return reservation(key(root));
+}
+
+function checkReservation(id: string, owner?: string) {
+  const file = reservation(id);
+  const info = lstatSync(file, { throwIfNoEntry: false });
+  if (!info) return;
+  if (!info.isFile() || info.nlink !== 1) throw new LibraryError('library_unavailable');
+  const address = readFileSync(file, 'utf8');
+  if (address === owner) return;
+  const saved = readPreference(address, true);
+  if (!saved?.ok || saved.pendingList === undefined) return;
+  const roots = [{ path: saved.dir, id: saved.activeId, volumeId: saved.volumeId }, saved.knownRoots.at(-1)];
+  if (roots.some(root => root?.id && root.volumeId && key(root as Root) === id)) throw new LibraryError('library_busy');
 }
 
 // SQLite rollback-mode read transactions hold shared OS locks. No PID files,
@@ -104,7 +128,11 @@ export function isLibraryPath(root: string, file: string) {
 
 function preferenceFor(location: ProjectsLocation) {
   if (location.source === 'config' || location.source === 'default') return location;
-  const saved = readPreference(location.configPath);
+  const saved = readPreference(location.configPath, true);
+  if (saved?.ok && saved.pendingList !== undefined &&
+      [saved.dir, saved.knownRoots.at(-1)?.path].some(dir => dir && sameProjectRoot(canonical(location.dir), canonical(dir)))) {
+    throw new LibraryError('library_busy');
+  }
   if (saved?.ok && (sameProjectRoot(location.dir, saved.dir) ||
       sameProjectRoot(canonical(location.dir), canonical(saved.dir)))) return saved;
   return location;
@@ -121,7 +149,7 @@ export class LibraryWriter {
         String(location.revision) !== forwardedRevision) throw new LibraryError('library_stale');
     this.location = location;
     this.preference = preferenceFor(location);
-    const saved = verifyLibrary(this.preference);
+    const saved = verifyLibrary(this.preference, location.pendingList !== undefined);
     try {
       this.identity = saved ?? identifyLibrary(location.dir);
     } catch (error) {
@@ -145,9 +173,12 @@ export class LibraryWriter {
   }
 
   enter() {
+    // An explicit writer may have been constructed before the switch.
+    if (this.preference.source === 'explicit' || this.preference.source === 'env') preferenceFor(this.preference);
     const id = this.assertCurrent();
     const gate = lock(id + '.gate', false);
     try {
+      checkReservation(id);
       this.assertCurrent();
       return lock(id + '.writers', false);
     } finally {
@@ -174,6 +205,7 @@ export async function withLibraryMaintenance<T>(roots: Root[], options: {
   signal?: AbortSignal;
   stop?: () => Promise<void>;
   timeoutMs?: number;
+  recoveryConfig?: string;
 }, work: () => Promise<T>) {
   const keys = [...new Set(roots.map(key))].sort();
   const held: DatabaseSync[] = [];
@@ -181,6 +213,7 @@ export async function withLibraryMaintenance<T>(roots: Root[], options: {
   try {
     signal?.throwIfAborted();
     for (const id of keys) held.push(lock(id + '.gate', true));
+    for (const id of keys) checkReservation(id, options.recoveryConfig);
     await options.stop?.();
     const until = performance.now() + (options.timeoutMs ?? 3000);
     for (const id of keys) {

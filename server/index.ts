@@ -3620,9 +3620,7 @@ export async function createServer(
       const onListening = () => {
         server.off('error', onError);
         const addr = server.address() as AddressInfo | null;
-        if (addr && typeof addr.port === 'number') {
-          actualPort = addr.port;
-        }
+        if (addr && typeof addr.port === 'number') actualPort = addr.port;
         currentBaseUrl = listenerOrigin(targetHost, actualPort);
         agentRuntime.setMcpUrl(localMcpUrl(targetHost, actualPort));
         resolve();
@@ -3673,6 +3671,7 @@ export async function createServer(
       });
     }
     if (desktopApp) {
+      await library.confirm(currentBaseUrl);
       const maintained = boot?.begin('maintenance');
       void maintenance.start().catch(() => console.warn('Startup maintenance incomplete')).finally(maintained);
     }

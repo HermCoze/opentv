@@ -1,3 +1,4 @@
+import { LibrarySettings } from './LibrarySettings';
 import { Button } from 'open-design-ui/button';
 import { useEffect, useState } from 'react';
 import { formatStorage, storageText, type StorageCommand, type StorageGroup, type StorageRow } from '@shared/storage';
@@ -34,7 +35,7 @@ export function StoragePanel() {
 
   if (!host.available(storage)) return null;
   return (
-    <section className="otv-sc-card" data-testid="storage-panel" aria-busy={busy}>
+    <section className="otv-sc-card" id="library-settings" data-testid="storage-panel" aria-busy={busy}>
       <div className="otv-sc-card-head">
         <h2 className="otv-sc-card-title">{t.title}</h2>
         <Button variant="secondary" size="sm" disabled={busy} onClick={() => void manage('scan')}>{t.refresh}</Button>
@@ -49,6 +50,7 @@ export function StoragePanel() {
             <div className="otv-sc-row-desc">
               {formatStorage(bytes, locale, partial)}{partial && ` · ${t.partial}`}
             </div>
+            {group === 'projects' && <LibrarySettings mode="storage" refresh={busy} />}
           </div>
           <Button variant="secondary" size="sm" disabled={busy || !available} onClick={() => void manage('reveal', group)}>
             {t.open}

@@ -10,4 +10,4 @@ declare const __OPENTV_UPDATE_CHANNEL__: string;
 const name = desktopEnvironment?.candidate || __OPENTV_UPDATE_CHANNEL__ === 'test' ? 'OpenTV Test' : 'OpenTV';
 const cache = cachePlan(path.join(app.getPath('appData'), name), app.getVersion(), import.meta.dirname, undefined, app.isPackaged);
 if (cache?.ready) enableCompileCache(cache.target);
-await import('./main.ts');
+await (await import('./main.ts')).preReady;

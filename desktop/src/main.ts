@@ -92,11 +92,17 @@ if (!singleLock || toastLaunch) {
 const { appRoot, resolveDesktopIconPath } = startupPaths(srcDir, app.isPackaged ? process.resourcesPath : undefined);
 const env = process.env;
 const isolatedHome = resolveIsolatedDesktopHome(desktopEnvironment);
-const location = resolveProjectsLocation(env, { baseDir: appRoot, configHome: isolatedHome });
-if (!location.ok) {
-  dialog.showErrorBox(BRAND.displayName, location.message);
-  process.exit(1);
-}
+// The source marker is private to the main-to-sidecar handoff.
+const initialLocation = resolveProjectsLocation({ ...env, OPENTV_PROJECTS_DIR_SOURCE: undefined }, { baseDir: appRoot, configHome: isolatedHome });
+const configPath = resolveDesktopConfigPath({ candidateHome: isolatedHome, apiEnv: API_ENV, appRoot, env: process.env });
+const libraryDesktop = () => import('./libraryDesktop.ts');
+export let preReady: Promise<void> | undefined;
+if (!initialLocation.ok || initialLocation.source === 'config' && initialLocation.activeId) {
+  preReady = libraryDesktop().then(module => module.startLibrary(initialLocation, { appRoot, configPath, env, profile, isolated }, startDesktop))
+    .catch(() => { dialog.showErrorBox(BRAND.displayName, nativeStrings['en-US'].serviceUnavailable); app.quit(); });
+} else startDesktop(initialLocation);
+
+function startDesktop(location: import('../../server/projects/location.ts').ProjectsLocation, confirmLibrary?: () => Promise<void>) {
 const projectsDir = location.dir;
 const updateCache = app.isPackaged && updateCacheRoot(os.homedir(), platform, updateChannel, env);
 // Gate all window requests during the probe, including second-instance and sidecar focus.
@@ -121,7 +127,6 @@ const isCandidate = Boolean(candidate) || updateChannel !== 'stable';
 const tracker = app.isPackaged ? createDesktopTracker(appRoot, app.getVersion(), isolatedHome) : undefined;
 let startupFailed = false;
 let shutdown: ReturnType<typeof createShutdown>;
-const configPath = resolveDesktopConfigPath({ candidateHome: isolatedHome, apiEnv: API_ENV, appRoot, env: process.env });
 const diagnostics = startDiagnostics({
   tracker, logs, crashDumps, dist: srcDir, config: configPath, channel: isCandidate ? 'candidate-' + API_ENV : 'stable',
   locale: currentLocale, window: () => mainWindow, stopping: () => startupFailed || !!shutdown?.active,
@@ -186,6 +191,7 @@ const sidecar: DesktopSidecarManager = new DesktopSidecarManager({
   },
 });
 
+sidecar.confirmLibrary = confirmLibrary;
 const startupPreferences = readPersistedDesktopPreferences({ configPath });
 const startup = startupPreferences.locale ? { locale: startupPreferences.locale, resume: false } : desktopLocaleFallback(profile, configPath, API_ENV, warmProfile);
 let nativeLocale: UiLocale = startup.locale;
@@ -323,9 +329,14 @@ void recovery.start().then(started => {
 
 let afterCanvasSave: ReturnType<typeof guardCanvasLeave>;
 async function requestRelaunch(win: BrowserWindow | null, beforeRelaunch?: () => void) {
-  if (shutdown.requested) return false;
+  if (shutdown.requested || draining || pending.length || pendingOpenTarget) return false;
   const proceed = async () => {
-    relaunchAfterStop = { afterFailedStop: !beforeRelaunch, run() { beforeRelaunch?.(); app.relaunch(); } };
+    const { restartArgs } = await import('./updateRelaunch.ts');
+    relaunchAfterStop = { afterFailedStop: !beforeRelaunch, run() {
+      const args = restartArgs(profile, app.getVersion(), initialArgs, pending);
+      beforeRelaunch?.();
+      app.relaunch({ args });
+    } };
     await shutdown.quit();
     if (!shutdown.active) {
       relaunchAfterStop = undefined;
@@ -440,16 +451,23 @@ function registerIpc(): void {
   });
   handle('opentv:tracking-context', () => tracker?.getDesktopTrackingContext());
   ipcMain.handle('opentv:canvas-drafts', draftHandler(() => mainWindow,
-    async () => (await import('./canvasDraftIpc.ts')).createDraftHandler(profile, API_ENV, app)));
-  handle('opentv:storage', async (win, command: StorageCommand, group: StorageGroup) => {
+    async () => (await import('./canvasDraftIpc.ts')).createDraftHandler(profile, API_ENV, app, location)));
+  handle('opentv:storage', async (win, command: StorageCommand | 'library@1', group: unknown) => {
     const trusted = recheck(win);
+    if (command === 'library@1') {
+      return libraryDesktop().then(module => module.libraryRequest(win, group, {
+        location, appRoot, env, storage, sidecar, trusted, afterCanvasSave, restore: recovery.restore,
+        hasPending: () => draining || !!pending.length || !!pendingOpenTarget,
+        prepare: () => updates?.prepareRelaunch(),
+      })).catch(() => ({ error: 'failed' }));
+    }
     const loadFailed = (): never => {
       diagnostics.logger.log('main', 'error', 'storage_load_failed');
       throw new Error('Storage unavailable');
     };
     const { manageStorage } = await import('./storage.ts').catch(loadFailed);
     if (!trusted()) return;
-    return manageStorage(storage, command, group, {
+    return manageStorage(storage, command, group as StorageGroup, {
       trusted, loadFailed, currentLocale, openPath: dir => shell.openPath(dir),
       showMessageBox: options => dialog.showMessageBox(win, options),
     });
@@ -592,10 +610,11 @@ function registerIpc(): void {
 }
 
 // Preserve the passive restart command across locale changes, including with no open window.
+let menuTemplate: typeof import('./menuTemplate.ts').menuTemplate;
 let menuUpdateVersion: string | undefined;
 let menuStrings: ReturnType<typeof strings>;
 function installMenu(): void {
-  const isMac = platform === 'darwin';
+  if (!menuTemplate) return;
   const readyVersion = menuUpdateVersion;
   const t = strings();
   const checkItem = {
@@ -603,98 +622,10 @@ function installMenu(): void {
     enabled: app.isPackaged && updateChannel !== 'none',
     click: () => { void checkForUpdates()?.catch(() => diagnostics.logger.log('updater', 'warn', 'check_failed')); },
   };
-  const template: Array<Record<string, unknown>> = [
-    ...(isMac
-      ? [{
-          label: BRAND.displayName,
-          submenu: [
-            { role: 'about', label: t.about },
-            checkItem,
-            ...(readyVersion ? [{
-              label: t.restartToInstall(readyVersion),
-              click: () => {
-                const staged = updates?.staged;
-                if (staged?.target === readyVersion) void restartAndInstall(staged.updater, readyVersion);
-              },
-            }] : []),
-            { type: 'separator' },
-            { label: t.settings, accelerator: 'CmdOrCtrl+,', click: () => dispatchMenuAction('open-settings') },
-            { type: 'separator' },
-            { role: 'hide', label: t.hide },
-            { role: 'hideOthers', label: t.hideOthers },
-            { role: 'unhide', label: t.showAll },
-            { type: 'separator' },
-            { role: 'quit', label: t.quitApp },
-          ],
-        }]
-      : []),
-    {
-      label: t.file,
-      submenu: [
-        // On Windows/Linux the renderer checks focus and dialogs before handling these shortcuts.
-        {
-          label: t.newProject,
-          accelerator: 'CmdOrCtrl+N',
-          registerAccelerator: isMac,
-          click: () => dispatchMenuAction('new-project'),
-        },
-        {
-          label: t.connect,
-          accelerator: 'CmdOrCtrl+O',
-          registerAccelerator: isMac,
-          click: () => dispatchMenuAction('link-folder'),
-        },
-        { type: 'separator' },
-        ...(isMac
-          ? [{ role: 'close', label: t.close }]
-          : [{ role: 'quit', label: t.quit }]),
-      ],
-    },
-    {
-      label: t.edit,
-      submenu: [
-        { role: 'undo', label: t.undo },
-        { role: 'redo', label: t.redo },
-        { type: 'separator' },
-        { role: 'cut', label: t.cut },
-        { role: 'copy', label: t.copy },
-        { role: 'paste', label: t.paste },
-        { role: 'selectAll', label: t.selectAll },
-      ],
-    },
-    {
-      label: t.view,
-      submenu: [
-        { label: t.reload, accelerator: 'CmdOrCtrl+R', click: () => dispatchMenuAction('reload-app') },
-        // Reserve canvas shortcuts and avoid Ctrl+Alt (AltGr) on international keyboards.
-        { role: 'zoomIn', accelerator: isMac ? 'Cmd+Alt+=' : 'Ctrl+F10' },
-        { role: 'zoomOut', accelerator: isMac ? 'Cmd+Alt+-' : 'Ctrl+F9' },
-        { role: 'resetZoom', accelerator: isMac ? 'Cmd+Alt+0' : 'Ctrl+F8' },
-        { role: 'toggleDevTools', label: t.devTools },
-        { type: 'separator' },
-        { role: 'togglefullscreen', label: t.fullscreen },
-      ],
-    },
-    ...(isMac ? [{
-      role: 'windowMenu',
-      label: t.window,
-      submenu: [
-        { role: 'minimize', label: t.minimize },
-        { role: 'zoom', label: t.zoom },
-        { type: 'separator' },
-        { role: 'front', label: t.front },
-      ],
-    }] : []),
-    // Windows uses a hidden title bar with an overlay. Settings exposes About & Updates.
-    {
-      label: t.help,
-      submenu: [
-        ...(platform === 'linux' ? [checkItem] : []),
-        { label: t.exportDiagnostics + '…', accelerator: 'CmdOrCtrl+Shift+D', click: () => void diagnostics.exportArchive() },
-        { label: t.openLogs, click: () => void diagnostics.openLogs() },
-      ],
-    },
-  ];
+  const template = menuTemplate(platform, t, readyVersion, checkItem, () => {
+    const staged = updates?.staged;
+    if (staged && staged.target === readyVersion) void restartAndInstall(staged.updater, readyVersion);
+  }, dispatchMenuAction, diagnostics);
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
   menuStrings = t;
 }
@@ -1060,6 +991,7 @@ void app.whenReady().then(async () => {
     startupProbe = false;
     if (shutdown.active) return;
   }
+  ({ menuTemplate } = await import('./menuTemplate.ts'));
   registerIpc();
   installMenu();
   if (performanceTracker) {
@@ -1088,6 +1020,19 @@ void app.whenReady().then(async () => {
 async function failStartup(error: unknown) {
   if (startupFailed || shutdown.active) return;
   startupFailed = true;
+  if (location.source === 'config' && !sidecarAppUrl && !windowLoaded) {
+    try {
+      await recovery.stop();
+      const library = await libraryDesktop();
+      mainWindow?.hide();
+      if (await library.failedLibraryStart(location, sidecar.confirmLibrary && location.pendingList, {
+        appRoot, configPath, env, profile, isolated,
+        queue: () => pendingOpenTarget ? [{ route: desktopTargetRoute(pendingOpenTarget) }, ...pending] : pending,
+      })) return;
+    } catch {
+      diagnostics.logger.log('main', 'warn', 'library_recovery_unavailable');
+    }
+  }
   boot.failed(error);
   try {
     // Finish recording the failure before the final shutdown drain.
@@ -1097,4 +1042,5 @@ async function failStartup(error: unknown) {
     if (shutdown.checking) await shutdown.checking;
     await shutdown.quit();
   }
+}
 }

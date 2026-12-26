@@ -5,7 +5,7 @@ import type { ChildProcess } from 'node:child_process';
 
 // Only the spawned child can establish readiness. A separate HTTP server may
 // have won the port between the bind probe and the child's listen().
-export function waitForSidecar(child: ChildProcess, origin: string, timeoutMs = 45_000, signal?: AbortSignal) {
+export function waitForSidecar(child: ChildProcess, origin: string, timeoutMs = 45_000, signal?: AbortSignal, event = 'opentv:ready') {
   return new Promise<{ url: string; apiToken?: string }>((resolve, reject) => {
     let ready = { url: origin, apiToken: undefined as string | undefined };
     const finish = (error?: Error) => {
@@ -27,7 +27,7 @@ export function waitForSidecar(child: ChildProcess, origin: string, timeoutMs = 
       if (value.type === 'fault' && 'reason' in value && value.reason === 'startup_failed' && 'errno' in value) {
         startupErrno ??= sidecarErrno(value.errno);
       }
-      if (value.type !== 'opentv:ready') return;
+      if (value.type !== event) return;
       const url = 'url' in value && typeof value.url === 'string' ? value.url : '';
       const parsed = URL.parse(url);
       if (origin ? url !== origin : !parsed || parsed.origin !== url || parsed.protocol !== 'http:' ||
